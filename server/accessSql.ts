@@ -31,7 +31,8 @@ import { blogAvailableSql } from './blogPublishing.js';
 import { notClosedSql, spacesWithRoleSql } from './access/roleSql.js';
 
 export type PageViewer =
-  | { kind: 'user'; userId: string; isInstanceAdmin: boolean }
+  /** `onlySpace`: what the user may read in that one space (an assistant run confined to it). */
+  | { kind: 'user'; userId: string; isInstanceAdmin: boolean; onlySpace?: string }
   | { kind: 'public'; space: string }
   | { kind: 'share'; pageIds: ReadonlySet<string>; shareId?: string };
 
@@ -41,8 +42,8 @@ export interface VisiblePagesOptions {
 }
 
 /** The viewer for a signed-in user (REST session / PAT, MCP actor without a public space). */
-export function userViewer(user: { id: string; isAdmin?: boolean }): PageViewer {
-  return { kind: 'user', userId: user.id, isInstanceAdmin: user.isAdmin === true };
+export function userViewer(user: { id: string; isAdmin?: boolean }, onlySpace?: string): PageViewer {
+  return { kind: 'user', userId: user.id, isInstanceAdmin: user.isAdmin === true, ...(onlySpace !== undefined && { onlySpace }) };
 }
 
 /** Adds `value` to `params` and returns its `$n` placeholder. */
@@ -87,6 +88,6 @@ export function visiblePagesSql(alias: string, viewer: PageViewer, params: unkno
           NOT (${p}.path = '.agent' OR ${p}.path LIKE '.agent/%')
           OR ${admin}::boolean
           OR ${p}.space_slug = ANY (ARRAY(${spacesWithRoleSql(user, 'admin')}))
-        )${options.excludeTemplates ? `\n        AND ${notTemplate}` : ''}
+        )${options.excludeTemplates ? `\n        AND ${notTemplate}` : ''}${viewer.onlySpace === undefined ? '' : `\n        AND ${p}.space_slug = ${sqlParam(params, viewer.onlySpace)}`}
       )`;
 }

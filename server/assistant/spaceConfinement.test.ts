@@ -109,6 +109,25 @@ describe('a run confined to one space (space-level OpenAI-compatible connection)
     expect((await call(t, 'resolve_folio_url', { url: `/s/${slugIn}/p/${ids.inside}` })).isError).toBe(false);
   });
 
+  it('a link between the spaces shows nothing of the page on the other side', async () => {
+    const page = async (space: string, title: string, target: string) =>
+      (await storage.createPage({ space, parentPath: '', title, kind: 'doc' }, { docBody: `# ${title}\n\nSee [there](${target}) ${title}.\n` })).id;
+    const source = await page(slugOut, `Outside source ${stamp}`, `/s/${slugIn}/p/${ids.inside}`);
+    const leaving = await page(slugIn, `Leaving ${stamp}`, `/s/${slugOut}/p/${ids.outside}`);
+    const read = async (t: Tools) => ({
+      backlinks: (await call(t, 'get_backlinks', { id: ids.inside })).text,
+      links: JSON.parse((await call(t, 'get_page_metadata', { id: leaving })).text).links as Array<{ targetPageId: string | null }>,
+      graph: (await call(t, 'get_graph', { space: slugIn, page: ids.inside })).text,
+    });
+    const free = await read(await confined('ask', null));
+    expect(free.backlinks).toContain(source);
+    expect(free.links[0].targetPageId).toBe(ids.outside);
+    const held = await read(await confined('ask', slugIn));
+    expect(held.backlinks).not.toContain(`Outside source ${stamp}`);
+    expect(held.links[0].targetPageId).toBeNull();
+    expect(held.graph).not.toContain(source);
+  });
+
   it('writes are confined too: nothing is created, changed or moved in another space', async () => {
     const t = await confined('agent', slugIn);
     const created = await call(t, 'create_page', { space: slugOut, parentPath: '', title: 'Planted', body: 'x' });

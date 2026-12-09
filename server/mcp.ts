@@ -202,7 +202,7 @@ function publicSpaceOf(actor: McpActor): string | undefined {
 /** The actor as the SQL ACL fragment (accessSql.ts) sees it: the public reader of its one space, or the user. */
 function viewerOf(actor: McpActor): PageViewer {
   const publicSpace = publicSpaceOf(actor);
-  return publicSpace !== undefined ? { kind: 'public', space: publicSpace } : userViewer(actor.user);
+  return publicSpace !== undefined ? { kind: 'public', space: publicSpace } : userViewer(actor.user, actor.confineSpace);
 }
 
 /** Page ids of `space` the actor may list (tree, tables). The public actor: the space's public page set. */
