@@ -10,6 +10,7 @@ import type { FastifyInstance } from 'fastify';
 import { SignJWT, exportJWK, generateKeyPair, type CryptoKey, type JWK } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { User } from '../../../shared/contracts.js';
+import { putAsset } from '../../assets.js';
 import * as authStore from '../../auth/store.js';
 import { deleteTestSpace, setUpTestSchema } from '../../db/testSchema.js';
 import * as pageAccess from '../../pageAccess.js';
@@ -237,6 +238,12 @@ describe('composeExtension/queryLink', () => {
       const coverResponse = await app.inject(pathOf(repositoryImage));
       expect(coverResponse.statusCode).toBe(200);
       expect(coverResponse.rawPayload.equals(png.rawPayload)).toBe(false);
+
+      const uploaded = await putAsset(cover, { mime: 'image/png', filename: 'guide-cover.png' }, bob.id, guideId);
+      await storage.setDocIconCover(await storage.requireEntry(guideId), undefined, uploaded.url, guide.body ?? '');
+      const uploadedImage = await app.inject(pathOf(imageFrom(await handleTeamsActivity(submit, BASE, composerConfig))!));
+      expect(uploadedImage.statusCode).toBe(200);
+      expect(uploadedImage.rawPayload.equals(coverResponse.rawPayload)).toBe(true);
     } finally {
       await storage.setDocIconCover(await storage.requireEntry(guideId), undefined, undefined, guide.body ?? '');
     }

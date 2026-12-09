@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { SignJWT, jwtVerify } from 'jose';
 import type { User } from '../../../shared/contracts.js';
+import { readPageAsset } from '../../assetRoute.js';
 import { effectivePageRole } from '../../auth/session.js';
 import { findUserById } from '../../auth/store.js';
 import { loadEnv } from '../../env.js';
@@ -13,6 +14,7 @@ import { isRestricted } from './card.js';
 
 const IMAGE_ROUTE = '/a/teams-card';
 const IMAGE_AUDIENCE = 'folio-teams-card-image';
+const COVER_MAX_BYTES = 2 * 1024 * 1024;
 
 function signingKey(): Buffer {
   loadEnv();
@@ -27,19 +29,19 @@ function imageHash(png: Buffer): string {
 
 async function cardImage(page: PageIndexEntry, viewer: User, base: string): Promise<string | Buffer | undefined> {
   const cover = page.cover?.trim();
-  let repositoryCover: Buffer | undefined;
+  let coverFile: Buffer | undefined;
   if (cover) {
     const origin = new URL(base).origin;
     const url = URL.canParse(cover, origin) && !cover.startsWith('//') && !cover.includes('\\')
       ? new URL(cover, origin)
       : undefined;
-    if (url?.protocol === 'https:' && !url.username && !url.password) {
-      if (url.origin !== origin || /^\/a\/[a-f0-9]{64}\/[^/]+$/i.test(url.pathname)) return url.href;
-    }
+    if (url?.protocol === 'https:' && !url.username && !url.password && url.origin !== origin) return url.href;
+    const upload = url?.origin === origin ? /^\/a\/([a-f0-9]{64})\/[^/]+$/.exec(url.pathname)?.[1] : undefined;
     const reference = url?.origin === origin && url.pathname.startsWith('/files/') ? url.pathname : cover;
-    repositoryCover = await readRepositoryCover(page, viewer, reference, 2 * 1024 * 1024).catch(() => undefined);
+    coverFile = await (upload ? readPageAsset(page, upload) : readRepositoryCover(page, viewer, reference, COVER_MAX_BYTES)).catch(() => undefined);
+    if (coverFile && coverFile.length > COVER_MAX_BYTES) coverFile = undefined;
   }
-  return renderLinkPreviewImage(page, 'card', repositoryCover);
+  return renderLinkPreviewImage(page, 'card', coverFile);
 }
 
 /** Teams renders this URL without a Folio session. The signature grants one PNG version, not the page. */
