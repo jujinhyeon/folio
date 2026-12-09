@@ -23,6 +23,7 @@
  * UNCHANGED original HTML: a broken or hostile share link must never surface
  * an error, a partial rewrite, or a stack trace.
  */
+import { attachmentUrl } from '../shared/attachmentUrls.js';
 import { resolveShareScope } from './export/shareScope.js';
 import * as storage from './storage.js';
 import path from 'node:path';
@@ -100,8 +101,8 @@ function shareCover(cover: string | undefined, entry: storage.PageIndexEntry, sh
     target = new URL(`/files/${encodeURIComponent(entry.space)}/${relative.split('/').map(encodeURIComponent).join('/')}`, origin);
   }
   if (target.username || target.password) return undefined;
-  if (target.origin === origin && target.pathname.startsWith('/files/')) target.searchParams.set('share', token);
-  return target.href;
+  const scoped = attachmentUrl(target.href, { space: entry.space, pageId: entry.id, shareToken: token, origin });
+  return scoped === target.href ? scoped : origin + scoped;
 }
 
 function injectShareMeta(html: string, title: string, description: string, url: string, cover: string | undefined): string {

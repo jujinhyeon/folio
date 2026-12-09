@@ -1,5 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Resvg } from '@resvg/resvg-js';
 import Fastify from 'fastify';
+import { registerAssetRoute } from './assetRoute.js';
+import { putAsset } from './assets.js';
 import { setUpTestSchema, deleteTestSpace } from './db/testSchema.js';
 import * as storage from './storage.js';
 import * as authStore from './auth/store.js';
@@ -90,6 +93,22 @@ describe('shareMeta.ts — per-share-link Open Graph injection (real PG)', () =>
     const withCover = await renderShareIndexHtml(STUB_INDEX_HTML, `/share/${token}`, link.url);
     expect(withCover).toContain('<meta property="og:image" content="https://cdn.example.test/roadmap.png" />');
     expect(withCover).not.toContain('/api/link-preview/image.png?');
+
+    const png = new Resvg('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="red"/></svg>').render().asPng();
+    const uploaded = await putAsset(png, { mime: 'image/png', filename: 'cover.png' }, user.id, page.id);
+    await storage.setDocIconCover(await storage.requireEntry(page.id), undefined, uploaded.url, entry.body ?? '');
+    const withUpload = await renderShareIndexHtml(STUB_INDEX_HTML, `/share/${token}`, link.url);
+    const coverUrl = new URL(/property="og:image" content="([^"]+)"/.exec(withUpload)![1]);
+    expect(coverUrl.origin).toBe('http://fallback.test');
+    const assets = Fastify();
+    registerAssetRoute(assets);
+    try {
+      const served = await assets.inject(coverUrl.pathname);
+      expect(served.statusCode).toBe(200);
+      expect(served.rawPayload.equals(png)).toBe(true);
+    } finally {
+      await assets.close();
+    }
 
     await deleteTestSpace(space.slug);
   });
