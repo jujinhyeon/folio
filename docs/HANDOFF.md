@@ -422,6 +422,8 @@ Plain TypeScript with no DOM lives in `shared/` so both sides import it.
   Because a plain click opens a link, a double-click on a link does not select its
   address or label as upstream's `dblclick-select.ts` does: nothing is selected,
   and a web address opens in a new tab on each click.
+  A press on a link drawn in a toggle's title opens the link and leaves the toggle
+  as it is: `callout-select.ts` leaves drawn links alone.
 - **Code blocks**: one list of token groups, `web/src/markdown/codeSyntax.ts`,
   colours fenced code in Live edit (`folioHighlight`) and in Reading
   (`codeBlocks.ts`). Reading colours the DOM after it is drawn, with the

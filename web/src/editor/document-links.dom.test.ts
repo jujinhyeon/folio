@@ -13,6 +13,7 @@ import { livePreview, livePreviewConfig } from './live-preview';
 import { openFieldLinkPopover } from './link-popover';
 import { clearPreviewCache, clearWikilinkPreviewCache, linkPreview } from './link-preview';
 import { documentReferenceDefinitions } from './reference-links';
+import { isToggleCollapsed } from './toggle-fold';
 
 Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
 Range.prototype.getBoundingClientRect ??= () => new DOMRect();
@@ -517,6 +518,16 @@ it.each([
   }
   expect(navigate).not.toHaveBeenCalled();
   expect(view.contentDOM.querySelector('.cm-md-cellinput')).toBeNull();
+});
+
+it('opens a link in the title of a toggle without folding the toggle', async () => {
+  const { view, navigate } = mount('> [!toggle]+ See [[Other]]\n> body\n\nend');
+  view.dispatch({ selection: { anchor: view.state.doc.length } });
+  const anchor = view.contentDOM.querySelector<HTMLAnchorElement>('a.cm-md-wikilink')!;
+  press(anchor, { button: 0, detail: 1 });
+  anchor.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, detail: 1 }));
+  expect(navigate).toHaveBeenCalledWith('/s/eng/p/OTHER');
+  expect(isToggleCollapsed(view.state, 0)).toBe(false);
 });
 
 it('opens the page of a link in a table cell in a new tab with the middle button', async () => {

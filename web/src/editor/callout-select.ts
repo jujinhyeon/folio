@@ -77,8 +77,8 @@ export const tripleClickSelectsCallout = EditorView.domEventHandlers({
     if (!isLive(view.state)) return false;
     const target = event.target as HTMLElement | null;
     if (target?.closest?.('.cm-md-table-widget, input, textarea, [contenteditable="true"]:not(.cm-content)')) return false;
-    // The icon (type menu) and the chevron handle their own clicks.
-    if (target?.closest?.('.cm-md-callout__icon, .cm-md-toggle__chevron')) return false;
+    // The icon (type menu), the chevron and a link handle their own clicks.
+    if (target?.closest?.('.cm-md-callout__icon, .cm-md-toggle__chevron, a.cm-folio-document-link[href]')) return false;
     const label = target?.closest?.<HTMLElement>('.cm-md-callout__label');
     const pos = label ? view.posAtDOM(label) : view.posAtCoords({ x: event.clientX, y: event.clientY });
     if (pos === null) return false;
