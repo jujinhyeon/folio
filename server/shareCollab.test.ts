@@ -216,7 +216,7 @@ describe('WS /collab share-token auth (round 8, real http server + real WS clien
     const space = await storage.createSpace(`Upgrade race ${kind} ${Date.now()}`, owner.id);
     await authStore.setMembership(space.slug, owner.id, 'editor');
     const page = await storage.createPage({ space: space.slug, parentPath: '', title: 'Race', kind: 'doc' });
-    const { token } = await authStore.createSession(owner.id, {}, new Date());
+    const { token } = await authStore.createSession(owner.id, {}, { authenticatedAt: new Date() });
     const original = WebSocketServer.prototype.handleUpgrade;
     const upgrade = vi.spyOn(WebSocketServer.prototype, 'handleUpgrade').mockImplementationOnce(function (this: WebSocketServer, req, transport, head, done) {
       // All pre-upgrade authorization has finished. End the session before the application sees the socket.
@@ -253,7 +253,7 @@ describe('WS /collab share-token auth (round 8, real http server + real WS clien
       await once(guest, 'open');
       // The immutable authentication deadline falls two seconds from now.
       const authTime = new Date(Date.now() - 30 * 86_400_000 + 2000);
-      const { token, expiresAt } = await authStore.createSession(owner.id, {}, authTime);
+      const { token, expiresAt } = await authStore.createSession(owner.id, {}, { authenticatedAt: authTime });
       const headers = { cookie: `folio_session=${token}` };
       const protectedSockets = ['/events', `/collab/${page.id}`].map((path) => new WS(base + path, { headers }));
       sockets.push(...protectedSockets);

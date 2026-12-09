@@ -41,12 +41,92 @@ For changes integrated into the `custom` branch, see the [fork changelog](CHANGE
 
 ### Added
 
-- Pages restricted to named people have their own access flow. A member shut out by the restriction can request access to that page; the request goes to the owner of the restriction (the space admins only when no owner is active), who grants viewer or editor from the notification bell. A Folio admin can give themselves access from the share banner or the "no access" screen: a recorded grant (and a viewer membership if they have no role), shown as `access.self_grant` in the space access log.
-- Install kits for home servers: Unraid (container template), Umbrel (app folder) and CasaOS (Compose with app-store metadata), in `deploy/`.
-- A language switcher (English and Ukrainian) in the corner of the sign-in and first-run setup screens, so the interface language can be changed before signing in.
+- Whiteboards: right-click a shape to see who added it, who last edited it and who reacted to it.
 
 ### Fixed
 
+- Folio AI: text before and after a tool call no longer runs together.
+- Two headings no longer get the same anchor when one heading's text already ends in a number the duplicate counter would use (`Step`, `Step`, `Step 2` used to give `step`, `step-2`, `step-2`): links to `#step-2` and `[[page#Step 2]]` now reach the heading they name, in the reading view, the outline and the server's link index alike.
+
+## [0.4.8] - 2026-12-05
+
+### Added
+
+- An **OpenAI-compatible provider** for Folio AI: connect any server that answers `POST /chat/completions` (OpenRouter, Ollama, vLLM, LM Studio, the OpenAI API) with a base URL, an optional key and a list of models. A connection can be personal, for one space or for the whole instance, or come from `OPENAI_COMPAT_BASE_URL`, `OPENAI_COMPAT_MODELS` and `OPENAI_COMPAT_API_KEY`; the settings can load the model list from the server. Instance administrators may use any http or https address, local ones included; space administrators and personal connections only public https addresses; cloud metadata addresses are refused for everyone, when the connection is saved and before every request. A run that goes through a space connection can only see that space, because the space administrator chose the address. The panel shows "model · via host" next to a reply. Run content (messages, page text, tool results) is sent to that address. Migration `067_assistant_openai_provider.sql` runs at startup.
+- A **hardened agent mode** for models that do not bring their own safety harness (MiniMax and OpenAI-compatible models; Claude and Cursor are unchanged). Tool results reach the model as marked data, text that looks like an injected instruction is flagged, a run that repeats the same call or alternates between two calls gets a hint and then loses its tools, keys and tokens in tool results are masked, and Agent mode gets 25 turns instead of 40.
+- **Approval before deleting.** In hardened mode, Agent mode asks before it runs a delete tool (deleting table rows, columns or views, for example): the panel shows what is about to happen and waits for Allow or Deny. No answer for 10 minutes, a stopped run or a finished run counts as a refusal.
+- Table cells **write as you type**: the Markdown table is updated on every keystroke instead of when you leave the cell, and only the characters that changed are written. Two people in different cells of one table no longer disturb each other.
+- Pictures, an emoji grid (from the cell's slash menu), a status badge popover, an image panel, and editing or removing a link now work inside table cells. An open cell shows its images, and the link card appears when you hover a link in a cell.
+- Korean interface translations, including the offline reader, server-generated text, emoji search and editor aliases, contributed by @adsd2004 (#43). Korean can be selected and saved without changing existing language preferences or defaults; PDF export includes the required CJK fonts.
+- Folio is in the official Dokploy template catalog: in Dokploy choose Create Service > Template > Folio ([`deploy/dokploy`](deploy/dokploy/)).
+- A clear button on the side-by-side compare pill.
+- Microsoft Teams: link previews show a page thumbnail and render document tables; a Folio tab can be added to a Teams team or chat, with single sign-on through Microsoft Entra; a person can insert a Folio card from the message box. Connecting a person's Folio account needs `FOLIO_TEAMS_APP_PASSWORD` (see [docs/CHAT-PREVIEWS.md](docs/CHAT-PREVIEWS.md)).
+
+### Changed
+
+- **MiniMax is on by default.** Set `FOLIO_MINIMAX_ENABLED=0` to switch it off. If a `MINIMAX_API_KEY` was left in the environment from the time MiniMax was off, it is now an active key: remove it or switch the provider off.
+- A table in Markdown is rewritten only on the lines that differ, so a table edit leaves the rest of the table byte for byte as it was.
+
+### Fixed
+
+- The editor, after a random click-and-keystroke run: no empty bold, italic or highlight marker pairs are left behind after Backspace, a highlight over code or blank quote lines, or a Bold-then-Italic caret; a blank line that a callout, list or table needs survives a selection edit; Backspace can erase a callout title; block commands inside a code fence insert after it instead of nesting a fence; typing a construct key by key keeps the caret inside it; Tab in a table cell brings the next cell into view.
+- Table cells: a collaborator's edit no longer closes an open cell or moves its draft to another cell; escaped pipes and backslashes survive typing; a cell that moved is followed only when the match is unambiguous; popovers in a cell find their text again after a remote edit.
+- Moving a page that waits for the space lock no longer renames a stale path, and a write-back no longer re-creates a page file that was moved or deleted.
+- The offline sync engine stops retrying a page that the server no longer has.
+- The assistant: MiniMax M3.1 Flash works (a reply that only thinks is retried), provider errors are shown in the conversation with the reason, the panel shows the model and host of the open chat, and the approval card scrolls into view.
+- Teams tab sign-in is stricter: the Microsoft client id and the instance origin are checked, framing of the app is limited to Teams and Microsoft 365 hosts, and linking a Teams user requires a Microsoft sign-in.
+
+## [0.4.7] - 2026-11-29
+
+### Added
+
+- Comments on selected text inside a table cell: the cell's format bar has the comment button (⌘⌥M), and the commented words are highlighted in the cell.
+- A Clear formatting button (⌘\) in the selection bar, the pinned toolbar and the table-cell bar removes bold, italic, underline, strike, code and highlight; links stay.
+- The start number of a numbered list can be set: click a list number and choose where the list starts; the rest count on from it.
+- ⌘D duplicates the selected lines.
+- The find and replace panel (⌘F) matches the app: a match counter, case, regular-expression and whole-word toggles, a replace row, translated labels, and it no longer pushes the toolbar down.
+- Pages restricted to named people have their own access flow. A member shut out by the restriction can request access to that page; the request goes to the owner of the restriction (the space admins only when no owner is active), who grants viewer or editor from the notification bell. A Folio admin can give themselves access from the share banner or the "no access" screen: a recorded grant (and a viewer membership if they have no role), shown as `access.self_grant` in the space access log.
+- Install kits for home servers: Unraid (container template), Umbrel (app folder) and CasaOS (Compose with app-store metadata), in `deploy/`.
+- A language switcher (English and Ukrainian) in the corner of the sign-in and first-run setup screens, so the interface language can be changed before signing in.
+- Link cards in the editor: a page link or wiki-link card has an Open button, an e-mail address shows a card with Write, and an external link a card with Open (new tab). ⌘-click (Ctrl-click) opens any link while editing: e-mail in the mail app, everything else in a new tab.
+- A collapsible block in Markdown: `> [!toggle]- Title`. It is closed for readers unless written with `+`; `/expand` inserts it; in the editor a click on its chevron or title folds it, in Reading it is a native disclosure. Tables, code, diagrams, images, dividers and the page tree can be inserted inside it (and inside any callout) and are drawn within the frame. Existing `<details>` blocks still render.
+- Callouts: click the icon to change the type, click the label to write a title in place; a double click selects the title and a triple click the whole callout. A callout can carry its own emoji and colour (`> [!note|🚀|purple]`), picked right in the type menu.
+- One 11-colour palette (grey, brown, orange, yellow, green, teal, blue, indigo, purple, pink, red) for highlights, status badges and callouts, with the same picker everywhere; existing colours keep their look.
+- Table cells take headings and quotes (`:h1[…]`–`:h3[…]`, `:quote[…]`), the list start number, and the pinned toolbar's list, code, heading, quote and inline format buttons.
+- Page link previews in Reading too, and an Open in new tab button on the card; ⌘/Ctrl-click or a middle click opens a page link in a new tab in Reading.
+- The table bar is a + menu (row, column) and a width dropdown, and no longer wraps on narrow tables.
+
+### Changed
+
+- The four callout buttons on the toolbar are one Callout button with a menu (Note, Tip, Important, Warning), each with its own icon and colour; Important and Warning no longer share an icon, the page tree has a clearer icon, and every toolbar button has a tooltip with its shortcut or Markdown.
+- The side-by-side compare pill appears large and high-contrast, then settles to its size, and pulses each time a page is added.
+- The VPS installer (`deploy/vps/install.sh`) ends with a link to GitHub Discussions for questions and ideas, and a line asking for a star if Folio is useful.
+- Dependencies updated: 58 minor and patch releases, jsdom 31, @fastify/multipart 10; CI and image workflows use current GitHub Actions releases.
+
+### Fixed
+
+- Enter at the start of a heading opens a line above it instead of turning the heading into plain text.
+- Switching list type converts the whole list under the caret, and selected lines are numbered 1., 2., … instead of all 1.
+- A block inserted from a list item (page tree, table, callout, code, divider and others) goes after the list and renders, instead of becoming text inside the item.
+- The column resize line covers the table header row too.
+- Tab in the last table cell adds a row without jumping the page.
+- The pinned toolbar's list, code and inline format buttons act on the focused table cell instead of editing the page below the table; block buttons that cannot go in a cell are disabled there.
+- A numbered list restarted at a number other than 1 right under a paragraph stays a list: the blank line Markdown requires is added and kept out of the way in the editor; numbering a selection skips blank lines, and numbered-looking text under a paragraph is numbered from 1.
+- Enter at the end of bold or highlighted text in a table cell no longer breaks the markers; turning formatted text into a status badge takes the whole span.
+- A selection over highlighted text is visible; link cards open below the link while text is selected, clear of the format bar; Ctrl-click opens links on macOS too.
+- A click on a table's frame no longer flips the grid to its Markdown source.
+- A selection that crosses or covers a table, diagram or image keeps it drawn and tints it as selected instead of flipping it to Markdown. Toolbar formats on a selection over several blocks change only each block's visible text, never nest or interleave with existing marks, and leave tables and code alone; typing or deleting over such a selection removes a table whole; Esc on a table menu returns focus to the editor.
+- Copying selected table cells (shift-click a range, then ⌘C) puts them on the clipboard as a Markdown table under the table's header, or one cell as its text, with a rendered table for other apps; ⌘X also clears them. A Markdown table pasted into text goes in as a table of its own, split from the paragraph around it.
+- An image's editor has a Delete button. A pasted image or table shows as an image or a grid at once: it goes on its own lines and the caret lands below it, not on its Markdown.
+- Images in table cells: an image pasted or written into a cell shows as an image in the editor and in Reading instead of "!" and a link, and an image file pasted into an open cell is uploaded into it.
+- The property type picker in Add property has room around its arrow instead of pressing it against the border.
+- A round of editor hardening found by randomised clicking and typing: a triple-clicked heading, list item or callout keeps its marker under Bold, Strike, Highlight, Status, Link or typing; a callout's first line survives the caret, the toolbar and inserts; Backspace or Delete between two callouts or at the end of a quoted line no longer merges them or leaves a visible `>`; double and triple clicks beside a table or in the margin no longer open its Markdown; Cmd+Up no longer lands before a heading's hidden `#`; IME text is no longer doubled after an untitled callout; inserted columns and coloured tables no longer show their metadata line in Reading; and a cell left open in one table is no longer lost when another table adds a row.
+- The page link preview opens on the first hover, stays open when the link is clicked, and shows the page at a readable size across the card's width.
+- Double-click selects a whole email address, URL, link or wiki-link; in the page title double-click selects a word and triple-click the whole title.
+- Folio AI on Cursor no longer fails with "Agent … already exists" when a message is sent while the panel's warm-up is still preparing the agent, for example right after switching between Ask and Agent.
+- Ordered lists in table cells keep their starting number in Reading and after a cell edit (thanks @adsd2004, #21).
+- The image editor closes on an outside press, on scroll, or when its image is removed, instead of staying open over the page (thanks @adsd2004, #22).
+- Tool counts in the integration guides, `llms-install.md`, FEATURES and the demo handbook said 40, 45, 49 or 51; the MCP server has 52 tools.
 - Folio works on a home server opened over plain `http://` without `PUBLIC_URL`. When `PUBLIC_URL` is unset, the sign-in cookie is HTTPS-only only for requests that arrive over HTTPS (directly or via `X-Forwarded-Proto` from a proxy `TRUST_PROXY` trusts), and invitation, share, sign-in and integration links use the address the request came to, port included (before, the port was dropped and such links led nowhere). With `PUBLIC_URL` set, nothing changes. Instances reachable from the internet, and any with single sign-on, should still set `PUBLIC_URL`.
 - A share link to a page restricted to named people no longer offers a Folio admin "Add me to the space": a space role, an admin's included, does not open such a page, so the banner says only its owner can let them in.
 - Data tables follow the dark theme. The grid stayed white with dark text and faint column headers inside a dark page, in the app and on public sites alike; rows, grid lines, headers and the selection now use the dark palette, and the light theme is unchanged.

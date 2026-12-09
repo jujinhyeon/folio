@@ -7,10 +7,13 @@
  */
 import { EditorView, WidgetType } from '@codemirror/view';
 import type { CalloutFold } from '@shared/ofm/callout';
+import { calloutCustomRow, calloutLookAt, setCalloutPlainType } from './callout-custom';
 import { revealSource } from './editor-services';
 import { t } from './i18n';
 import { createIcon, type IconName } from './icons';
-import { taskToggleEdit, type CalloutType } from './live-decorations';
+import { closeImagePanelFor, imageSource, openImagePanel } from './image-panel';
+import { openMenu } from './popup-menu';
+import { taskToggleEdit, unquoteLine, type CalloutType } from './live-decorations';
 // Round 22: the callout heading is the SAME string reading mode prints, so it
 // comes from the same place — markdown/alerts.ts's `calloutDisplayName`, over
 // the markdown zone's `alerts.*` bundle and its own non-React `t()`. Importing
@@ -129,12 +132,15 @@ export class CalloutLabelWidget extends WidgetType {
     readonly fold: CalloutFold | null,
     readonly hasTitle: boolean,
     readonly lang: string,
+    /** The custom icon from the marker's metadata (`[!note|🚀]`); it takes the SVG's place. */
+    readonly emoji: string | null = null,
   ) {
     super();
   }
 
   eq(other: CalloutLabelWidget): boolean {
     return (
+      other.emoji === this.emoji &&
       other.type === this.type &&
       other.rawType === this.rawType &&
       other.fold === this.fold &&
@@ -143,10 +149,35 @@ export class CalloutLabelWidget extends WidgetType {
     );
   }
 
-  toDOM(): HTMLElement {
+  toDOM(view?: EditorView): HTMLElement {
     const label = document.createElement('span');
     label.className = 'cm-md-callout__label';
-    label.appendChild(createIcon(CALLOUT_ICONS[this.type]));
+    // The icon is a button of its own: a click opens the type menu. The label text keeps the plain-widget
+    // behaviour (the caret lands next to it).
+    const icon = document.createElement('span');
+    icon.className = 'cm-md-callout__icon';
+    icon.setAttribute('role', 'button');
+    icon.setAttribute('aria-haspopup', 'menu');
+    icon.setAttribute('aria-label', t('callout.changeType'));
+    icon.title = t('callout.changeType');
+    if (this.emoji) {
+      icon.classList.add('cm-md-callout__emoji');
+      icon.textContent = this.emoji;
+    } else {
+      icon.appendChild(createIcon(CALLOUT_ICONS[this.type]));
+    }
+    if (view) {
+      icon.addEventListener('mousedown', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      });
+      icon.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openCalloutTypeMenu(view, label, this.type);
+      });
+    }
+    label.appendChild(icon);
     if (!this.hasTitle) {
       const name = document.createElement('span');
       name.textContent = calloutLabel(this.rawType);
@@ -162,10 +193,63 @@ export class CalloutLabelWidget extends WidgetType {
     return label;
   }
 
-  /** Passive label: let CodeMirror place the caret, which reveals the source. */
-  ignoreEvent(): boolean {
-    return false;
+  /** Passive label: let CodeMirror place the caret. The icon handles its own events (type menu). */
+  ignoreEvent(event: Event): boolean {
+    return (event.target as HTMLElement | null)?.closest?.('.cm-md-callout__icon') != null;
   }
+}
+
+/** The type menu entries: the toolbar's four kinds plus caution. */
+const CALLOUT_MENU: readonly { kind: string; icon: IconName }[] = [
+  { kind: 'note', icon: 'info' },
+  { kind: 'tip', icon: 'bulb' },
+  { kind: 'important', icon: 'important' },
+  { kind: 'warning', icon: 'alert' },
+  { kind: 'caution', icon: 'alert' },
+  { kind: 'toggle', icon: 'expand' },
+];
+
+/** Where the marker `[!type]` of the callout whose label widget is `anchor` starts, or -1. */
+function markerStart(view: EditorView, anchor: HTMLElement): number {
+  try {
+    return view.posAtDOM(anchor);
+  } catch {
+    return -1;
+  }
+}
+
+/**
+ * Rewrites `[!old]` to `[!new]` for the callout whose label widget is `anchor`: the type word changes and the
+ * custom emoji / colour go (a plain type is a plain look); the fold sign and the title stay.
+ */
+export function setCalloutType(view: EditorView, anchor: HTMLElement, kind: string): boolean {
+  return setCalloutPlainType(view, markerStart(view, anchor), kind);
+}
+
+function openCalloutTypeMenu(view: EditorView, anchor: HTMLElement, current: CalloutType): void {
+  if (!view.state.facet(EditorView.editable)) return;
+  const rect = anchor.getBoundingClientRect();
+  const markerFrom = markerStart(view, anchor);
+  const look = calloutLookAt(view, markerFrom);
+  openMenu({
+    x: rect.left,
+    y: rect.bottom + 4,
+    ariaLabel: t('callout.changeType'),
+    items: [
+      ...CALLOUT_MENU.map(({ kind, icon }) => ({
+        label: calloutLabel(kind),
+        icon,
+        tone: kind,
+        selected: kind === current && !look.emoji && !look.color,
+        onSelect: () => {
+          setCalloutType(view, anchor, kind);
+          view.focus();
+        },
+      })),
+      'separator' as const,
+      calloutCustomRow(view, markerFrom, { x: rect.left, y: rect.bottom + 4 }),
+    ],
+  });
 }
 
 export class ImageWidget extends WidgetType {
@@ -223,26 +307,28 @@ export class ImageWidget extends WidgetType {
     return wrap;
   }
 
+  destroy(dom: HTMLElement): void {
+    closeImagePanelFor(dom);
+  }
+
   ignoreEvent(): boolean {
     return true;
   }
 }
 
-function escapeMarkdownAlt(value: string): string {
-  return value.replace(/\\/g, '\\\\').replace(/]/g, '\\]');
-}
+export { imageSource };
 
-function escapeHtmlAttribute(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
-
-export function imageSource(alt: string, src: string, width?: string): string {
-  if (!width) return `![${escapeMarkdownAlt(alt)}](${src})`;
-  return `<img src="${escapeHtmlAttribute(src)}" alt="${escapeHtmlAttribute(alt)}" width="${width}">`;
+/**
+ * Removing the image at `pos`: its whole line, and where a blank line on each
+ * side would then meet, one of them, so the gap closes the way it opened.
+ */
+export function imageDeleteEdit(doc: EditorView['state']['doc'], pos: number): { from: number; to: number } {
+  const line = doc.lineAt(pos);
+  const blank = (n: number) => n >= 1 && n <= doc.lines && unquoteLine(doc.line(n).text).text.trim() === '';
+  if (doc.lines === 1) return { from: line.from, to: line.to };
+  if (line.number === doc.lines) return { from: doc.line(line.number - 1).to, to: line.to };
+  const to = blank(line.number - 1) && blank(line.number + 1) ? doc.line(line.number + 1).to + (line.number + 1 < doc.lines ? 1 : 0) : line.to + 1;
+  return { from: line.from, to };
 }
 
 function openImageEditor(
@@ -252,73 +338,25 @@ function openImageEditor(
   src: string,
   width?: string,
 ): void {
-  document.querySelector('.folio-image-editor')?.remove();
-  const panel = document.createElement('div');
-  panel.className = 'folio-image-editor';
-  panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-label', t('image.edit'));
-
-  const descriptionLabel = document.createElement('label');
-  descriptionLabel.textContent = t('image.description');
-  const description = document.createElement('input');
-  description.type = 'text';
-  description.value = alt;
-  description.placeholder = t('image.descriptionPlaceholder');
-  descriptionLabel.appendChild(description);
-
-  const sizeLabel = document.createElement('label');
-  sizeLabel.textContent = t('image.size');
-  const size = document.createElement('select');
-  for (const [value, label] of [
-    ['', t('image.sizeAuto')],
-    ['25%', '25%'],
-    ['50%', '50%'],
-    ['75%', '75%'],
-    ['100%', '100%'],
-  ]) {
-    const option = document.createElement('option');
-    option.value = value;
-    option.textContent = label;
-    option.selected = value === (width ?? '');
-    size.appendChild(option);
-  }
-  sizeLabel.appendChild(size);
-
-  const actions = document.createElement('div');
-  actions.className = 'folio-image-editor__actions';
-  const cancel = document.createElement('button');
-  cancel.type = 'button';
-  cancel.textContent = t('image.cancel');
-  const save = document.createElement('button');
-  save.type = 'button';
-  save.className = 'folio-image-editor__save';
-  save.textContent = t('image.save');
-  actions.append(cancel, save);
-  panel.append(descriptionLabel, sizeLabel, actions);
-
-  const close = () => panel.remove();
-  cancel.addEventListener('click', close);
-  panel.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') close();
-  });
-  save.addEventListener('click', () => {
-    try {
+  openImagePanel({
+    anchor,
+    alt,
+    src,
+    width,
+    onRemove: () => {
+      const edit = imageDeleteEdit(view.state.doc, view.posAtDOM(anchor));
+      view.dispatch({ changes: edit, selection: { anchor: edit.from }, userEvent: 'delete' });
+      view.focus();
+    },
+    onSave: (next) => {
       const line = view.state.doc.lineAt(view.posAtDOM(anchor));
+      // An image in a callout body keeps its `> `.
+      const lead = unquoteLine(line.text).lead;
       view.dispatch({
-        changes: { from: line.from, to: line.to, insert: imageSource(description.value, src, size.value || undefined) },
+        changes: { from: line.from, to: line.to, insert: lead + imageSource(next.alt, src, next.width) },
       });
-    } finally {
-      close();
-    }
+    },
   });
-
-  document.body.appendChild(panel);
-  const rect = anchor.getBoundingClientRect();
-  const panelRect = panel.getBoundingClientRect();
-  panel.style.left = `${Math.max(12, Math.min(rect.left, window.innerWidth - panelRect.width - 12))}px`;
-  panel.style.top = `${Math.max(12, Math.min(rect.bottom + 8, window.innerHeight - panelRect.height - 12))}px`;
-  description.focus({ preventScroll: true });
-  description.select();
 }
 
 function brokenImage(src: string): HTMLElement {

@@ -17,7 +17,7 @@
  * DOM changes, so it cannot disturb the markdown renderer's own tree.
  */
 import { stripFrontmatter } from '../markdown/frontmatter';
-import { addressPattern } from './link-span';
+import { addressPattern } from '@shared/linkAddress';
 
 export interface Skeleton {
   /** Lower-cased letters and digits of the text. */

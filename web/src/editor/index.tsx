@@ -1,11 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useLocation, useNavigate, useParams } from 'react-router';
+import { UNSAFE_NavigationContext, useLocation, useNavigate, useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
-import { yUndoManagerKeymap } from 'y-codemirror.next';
 import { trackEdit } from '../analytics';
 import { api } from '../app/api';
 import { PanelVisibilityToggle } from '../app/outline/panelVisibility';
@@ -28,6 +27,7 @@ import {
   type CollabSession,
   type ConnectionStatus,
 } from './collab';
+import { undoKeymap } from './collab/undo';
 import { folioCollab } from './collab-sync';
 import { commentHighlights } from './comment-highlights';
 import { useCommentsInView, type EditorComments } from './comment-host';
@@ -218,12 +218,20 @@ export function PageEditor({
   });
   const mermaid = useMermaidModal();
   const queryClient = useQueryClient();
+  // The editor may be mounted without a router (tests, detached hosts), so the
+  // navigator is read from its context instead of through `useNavigate`, which
+  // throws outside one.
+  const navigator = useContext(UNSAFE_NavigationContext)?.navigator;
   // A stable memo, so the view is never rebuilt for this. `createChildPage`
   // backs paste-chooser.ts's "insert as a link" branch — it never touches
   // app/api.ts, only the existing createPage/updatePage it already exports.
   const services = useMemo<EditorServices>(
     () => ({
       ...mermaid.services,
+      openPage: (url: string) => {
+        if (navigator) navigator.push(url);
+        else window.location.assign(url);
+      },
       createChildPage: async ({ markdown: childMarkdown, title }) => {
         try {
           const meta = await api.createPage({ space, parentPath: childPageDir(pagePath), title, kind: 'doc' });
@@ -235,7 +243,7 @@ export function PageEditor({
         }
       },
     }),
-    [mermaid.services, space, pagePath, queryClient],
+    [mermaid.services, space, pagePath, queryClient, navigator],
   );
   // The shared favourites hook is React-bound; the editor's plain-DOM emoji
   // surfaces read them from a facet instead.
@@ -503,6 +511,23 @@ function CodeMirrorHost({ session, synced, space, pagePath, pageId, title, canRe
         // The Yjs binding takes over from here; seed with what the doc holds now.
         doc: session.ytext.toString(),
         extensions: [
+          // Order matters for transaction filters. CodeMirror's filterTransaction calls them
+          // from the LAST one in the flattened extension list to the first, each seeing the
+          // transaction the one before it returned (no filter here is wrapped in Prec; only
+          // keymaps are). Later in this list therefore means earlier in time. All of them,
+          // in the order they run:
+          //   protectPageTitle's repair (protected-title.ts, when guardTitle; after livePreview)
+          //   -- livePreview, last entry first --
+          //   tableTypingGuard, tablePointerGuard   (block-nav.ts, blockWidgetNav)
+          //   edgeSpaceGuard, emptyConstructCleanup (link-guard.ts, linkEditingGuard)
+          //   spaceForInsertAfterMarker, caretOffHiddenPrefix (callout-title.ts)
+          //   -- markdownEditorExtensions(), last entry first --
+          //   keepRunMarkersPaired (run-guard.ts), wholeTableEdits (table-pointer.ts)
+          //   insertOnGap, keepBlankAboveBlocks, pointerOffGap (list-gap.ts; keepBlankAboveBlocks sees the
+          //     transaction after insertOnGap, so a separator it re-opens is never counted twice)
+          //   indentOnInput's filter (@codemirror/language)
+          // So a caret sent off a table by tablePointerGuard is then stepped past a hidden
+          // prefix by caretOffHiddenPrefix, and last off a list gap by pointerOffGap.
           markdownEditorExtensions(),
           livePreview,
           // Must run before assetUploads(): domEventHandlers tries `paste`
@@ -523,7 +548,7 @@ function CodeMirrorHost({ session, synced, space, pagePath, pageId, title, canRe
           previewCompartment.of(livePreviewConfig(true, { space, pagePath, pageId, shareToken, shareAsGuest, mountMarkdown, navigate, wikilinks: WIKILINKS_PENDING, offerWikilink: setMissingName })),
           emojiCompartment.of(emojiFavouritesFacet.of(emojiFavourites)),
           commentHighlights,
-          keymap.of(yUndoManagerKeymap),
+          keymap.of(undoKeymap),
           // Not y-codemirror's own yCollab: its sync plugin is switched off for
           // good by the first exception, and the editor then keeps taking text
           // that never reaches the document (collab-sync.ts).

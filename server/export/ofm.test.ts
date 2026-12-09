@@ -46,6 +46,19 @@ const FIXTURE = [
 ].join('\n');
 
 describe('export: OFM through the print (PDF) processor', () => {
+  it('flattens a custom callout (emoji and colour metadata) like a plain one', async () => {
+    const html = await markdownToHtml('> [!note|🚀|purple]- Launch plan\n> the body\n');
+    expect(html).toContain('<strong>Launch plan</strong>');
+    for (const raw of ['[!note', 'purple', '|🚀']) expect(html).not.toContain(raw);
+  });
+
+  it('an empty-titled callout (`> [!WARNING] ` with a trailing blank) is headed by the default label, like an untitled one', async () => {
+    const plain = await markdownToHtml('> [!WARNING]\n> the body\n');
+    const blank = await markdownToHtml('> [!WARNING] \n> the body\n');
+    expect(plain).toContain('<strong>Warning</strong>');
+    expect(blank).toBe(plain);
+  });
+
   it('turns every construct into printable text', async () => {
     const html = await markdownToHtml(FIXTURE);
     expect(html).toContain('See Target note, the alias and Target note > Some Heading.');

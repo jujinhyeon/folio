@@ -1,4 +1,4 @@
-/** Keep OAuth credentials and guest reading grants out of the HTTP request log. */
+/** Keep OAuth credentials, guest reading grants and the addresses of Teams card images out of the HTTP request log. */
 import type { FastifyRequest } from 'fastify';
 
 const REDACTED_QUERY_PATHS = new Set(['/api/auth/google/callback', '/api/auth/github-connect/callback']);
@@ -7,6 +7,7 @@ const SECRET_QUERY_PARAM_RE = /([?&](?:guestToken|share)=)[^&#]*/gi;
 const BEARER_PATH_RE = /^(\/(?:api\/share|share|art(?:\/guest)?|mcp\/uploads)\/)[^/?#]+/;
 
 export function redactRequestUrl(url: string): string {
+  if (url.startsWith('/a/teams-card/')) return '/a/teams-card/[redacted]';
   const q = url.indexOf('?');
   const path = q === -1 ? url : url.slice(0, q);
   if (q !== -1 && (REDACTED_QUERY_PATHS.has(path) || /^\/api\/auth\/oidc\/[^/?]+\/callback$/.test(path))) {

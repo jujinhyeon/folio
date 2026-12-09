@@ -4,15 +4,15 @@ The current state of Folio, for whoever picks the work up next — a person or
 an agent. It describes what exists now. It is rewritten with every public
 update rather than appended to, so there is no history to dig through.
 
-Version: **0.4.5**.
+Version: **0.4.8**.
 
 Record changes integrated into `custom` in the [fork changelog](../CHANGELOG-CUSTOM.md), with the commit or pull request for each entry.
 
 An installation can enable blog publishing for one space with `FOLIO_BLOG_SPACE`. A document that holds a ```base block and has no `date` lists other pages: it is public without a date and is not an article (`blog_listing` in `db/migrations/071_blog_listing_pages.sql`, the `listing` blog field from `listsPages` in `server/blogPublishing.ts`). `published: false` hides such a document, and so does front matter that indexing marks with an issue: front matter that cannot be read, a `published` that is not a boolean, an invalid `date` or an invalid `slug`. Such a document with a valid `date` is an article. `FOLIO_BLOG_INDEX_IDS` and the `index_ids` column of `blog_settings` are no longer read. Set `FOLIO_BLOG_UNDATED_IDS` only to the IDs of articles already public when the feature is enabled whose original publication date is unknown. Other articles require a `date` with a UTC offset or `Z`. An explicit `published: false` withdraws an article. A future date schedules publication. The first public transition and historical slugs are operational records in PostgreSQL. Keep them when restoring a site. Before reverting to a release without the blog policy, close public access to the blog while it has unpublished articles.
 
-Published articles have a stable `/posts/<slug>` address. Use `slug` to choose the address and `toc: false` to hide the automatic outline for one article. Public gateways that allow specific paths must forward GET and HEAD for `/posts/<slug>` to the public site. Routes on the instance host use the site's existing `/public/<space>` prefix.
+Published articles have a stable `/posts/<slug>` address. Use `slug` to choose the address and `toc: false` to hide the automatic outline for one article. Public gateways that allow specific paths must forward GET and HEAD for `/posts/<slug>` to the public site, and GET for `/api/link-preview/image.png`, the generated picture that a page without a cover names as its `og:image`. Routes on the instance host use the site's existing `/public/<space>` prefix.
 
-`custom` builds on upstream `main` at `726bf53`, six commits after Folio 0.4.6. The installable app and the offline reader come from upstream 0.4.6. Upstream's `065_access_request_page.sql` and the fork's `065_space_first_view.sql` share a number. The migration runner records file names, so both apply.
+`custom` contains upstream `main` up to `476837a`, two commits after Folio 0.4.8. Upstream and the fork number their migrations separately, so 065, 066 and 067 each name files of both. The migration runner records file names, so all of them apply. `066_user_lang_ko.sql` and `068_korean_ui_language.sql` set the same constraint.
 
 Open: saved offline copies expire when the server has not confirmed them within `FOLIO_SESSION_TTL_DAYS`. With `FOLIO_ACTIVITY_SESSION_PROVIDER` set, a Pocket ID browser session ends after 14 idle days or 30 days from the passkey sign-in, independent of that setting. A device that stays offline can therefore keep readable copies after its session has ended.
 
@@ -383,9 +383,12 @@ Plain TypeScript with no DOM lives in `shared/` so both sides import it.
 - **Table cells** have a flat inline tokenizer of their own
   (`gfm-table.ts`); it now builds a nested tree, so a cell draws bold inside
   underline, highlight inside bold and a status tag, and reading a rich cell
-  back keeps underline and highlight. `updateCellLinks` in `table-widget.ts`
-  puts anchors around the links of closed cells. `lineLinks`
-  (`document-links.ts`) finds them with the parser and the link rules of the
+  back keeps underline and highlight.
+  In Reading and Live edit, each ordered list in a cell starts at its first
+  written number. Saving a cell edit keeps that start and numbers subsequent
+  items consecutively at the same nesting depth.
+  `updateCellLinks` (`table/cm/cell-links.ts`) puts anchors around the links of
+  closed cells. `lineLinks` (`document-links.ts`) finds them with the parser and the link rules of the
   text, not with the cell tokenizer (a `#tag` and a footnote mark are left
   out), and the text the grid drew stays as it is, so a click beside a link
   maps to the source as before. An edit share link shows the line as the
@@ -409,6 +412,16 @@ Plain TypeScript with no DOM lives in `shared/` so both sides import it.
   `pointer-events: none`, so that a click lands on the block and opens its
   source; `editor.css` turns it back on for `a[href]`. jsdom does not apply
   that rule: check a change here with real clicks.
+- **Link cards and ⌘/Ctrl-click** in the editor come from upstream, the plain click
+  that opens a link from the fork. The press of a modified click opens the new tab
+  (`link-open.ts`), so `openedByPress` (`document-links.ts`) cancels the click that
+  follows it; without that the browser opens a second tab. `data-target` on the
+  anchor of a cell is what the card reads. A card takes the space of the page from
+  the link index, because a link can lead to another space, and an edit share link
+  has no page cards.
+  Because a plain click opens a link, a double-click on a link does not select its
+  address or label as upstream's `dblclick-select.ts` does: nothing is selected,
+  and a web address opens in a new tab on each click.
 - **Code blocks**: one list of token groups, `web/src/markdown/codeSyntax.ts`,
   colours fenced code in Live edit (`folioHighlight`) and in Reading
   (`codeBlocks.ts`). Reading colours the DOM after it is drawn, with the
@@ -638,7 +651,7 @@ added to this list and to `docs/INSTALL.md`.
 - **Sessions** have an id, last-seen time (updated at most every five minutes),
   user agent and address. **The audit log** (`/admin/audit`, CSV streamed up to
   100,000 rows) shows what `audit_log` holds; every new action needs a label in
-  both interface languages.
+  every shipped interface language.
   A space's own access log (`listAccessLogForSpace`) joins the user named by
   `meta.targetUserId` and returns `meta.targetUserName`, so an `access.*` row
   says whom it was about; write `targetUserId` on every new person-level event.
@@ -810,7 +823,7 @@ PostgreSQL, not in Git.
 - **Whose key pays** (`server/assistant/sharedKeys.ts`, migration 037). A run
   uses the first key that exists: the person's own (while personal keys are
   allowed), then the key of the space the question is asked in, then the key of
-  the instance, then `CURSOR_API_KEY`. `resolveApiKey(userId, space)` in
+  the instance, then the server environment (`CURSOR_API_KEY`, `ANTHROPIC_API_KEY`, `MINIMAX_API_KEY`, `OPENAI_COMPAT_*`). `resolveApiKey(userId, space)` in
   `server/assistant/routes.ts` is the only place that decides;
   `GET /api/assistant/settings?space=` reports `apiKeySource`
   (`personal`, `space`, `instance`, `environment` or `none`) and
@@ -996,6 +1009,12 @@ PostgreSQL, not in Git.
   fullscreen element and the exit button would be unreachable, and switching
   between the two must not remount the iframe.
 
+- Heading anchors come from one function, `createSlugDeduper` in
+  `shared/headingSlug.ts`, used by the reading view, the outline, embeds and the
+  server's link index (`server/indexV2`). It must never hand out the same id
+  twice on a page (`Step`, `Step`, `Step 2` give `step`, `step-2`, `step-2-2`),
+  and pages without a collision must keep their anchors, or existing links break.
+
 ## Lessons that cost something
 
 Each of these was a real defect. They are here so that nobody pays twice.
@@ -1159,21 +1178,18 @@ Each of these was a real defect. They are here so that nobody pays twice.
 - An address right before the closing marks of a highlight or an underline
   (`==https://example.com/==`, `++https://example.com/++`) takes the marks in: the
   link is wrong and nothing is highlighted, in Reading and in the editor.
-- `[text](address)` typed by hand in Live edit becomes `[text]()address)`: the
-  closing parenthesis is added with the opening one, and the caret leaves the link.
-- The first change typed in a table cell drops the backslash before the marks the
-  cell knows (`ESCAPABLE` in `gfm-table.ts`), in code too: `\*a\*` is saved as
-  `*a*`. `\-` and `\.` stay.
 - A reference link does not find a definition on the other side of a
   `::pagetree`, a form, a diagram or a base block, in Reading and in the previews:
   the parts are rendered one by one.
-- Links make a large table slower. With 600 links the longest task while the page
-  loads takes about 145 ms instead of 85, and leaving a changed cell about 135 ms
-  instead of 115. In a 500 KB document with a reference link a key press takes
-  about 19 ms instead of 15.
-- After the `/events` socket reopens, each open page tree is fetched twice:
-  `requestAllTreeRefresh` and `refreshAllPageProperties` both ask for it. One test
-  in `PageTree.live.test.tsx` expects one request and fails.
+- In an edit share link, a ⌘/Ctrl-click on a page link whose source is shown (the
+  caret is in it) opens nothing and says nothing; the same link drawn as a link
+  opens or explains (`link.shareUnavailable`). `openLinkTarget` in `link-open.ts`
+  does not know which pages the share includes.
+- A large table is slow to edit. In a table of 300 rows a key press in a cell takes
+  about 115 ms, as in upstream. With 600 links in the table it takes 130 to 140 ms,
+  where upstream takes about 120. The longest task while the table with 600 links
+  loads takes 155 to 160 ms. In a 500 KB document with a reference link a key press takes about
+  20 ms, against 18 without the reference link.
 - On a phone the selected node's card lies over the graph's legend and hides
   the entries under it (with four rows of entries, the second and third), in
   the app and on a public site. The local graph panel and the
@@ -1270,9 +1286,16 @@ Each of these was a real defect. They are here so that nobody pays twice.
   is decided by the bundle files that exist (`web/src/*/i18n/<code>.json`,
   `server/i18n/<code>.json`, `web/src/emoji/keywords/<code>.ts`,
   `web/src/editor/emoji-aliases/<code>.ts`): adding a language means adding
-  the bundles, enabling the profile language in the contract and database, and mapping any third-party locales.
+  the bundles, enabling the profile language in the contract and in the
+  `users.lang` database constraint, and mapping any third-party locales, such as
+  Excalidraw's when its code differs. The Docker image includes Noto CJK fonts for
+  Korean PDF export.
+- Korean is also wired into starter templates, palette labels, writing-rules
+  feedback and Excalidraw's offline locale cache. The fork and upstream each have a
+  Korean translation; `ko.json` keeps the fork's wording and takes upstream's for
+  the strings the fork does not have.
 - Code, comments, tests and the assistant's prompts are in English. Tests run
-  in English; a test that needs Cyrillic text lives in a file of its own.
+  in English; a test that needs language-specific text lives in a file of its own.
 
 ## Before a release
 

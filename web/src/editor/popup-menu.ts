@@ -17,6 +17,8 @@ export interface MenuItem {
   selected?: boolean;
   /** Renders in the danger colour — deletions. */
   danger?: boolean;
+  /** Tints the icon with a named colour (editor.css `data-tone`) — the callout kinds. */
+  tone?: string;
   onSelect(): void;
 }
 
@@ -40,12 +42,34 @@ export interface MenuSwatchRow {
   items: readonly MenuSwatch[];
 }
 
-export type MenuEntry = MenuItem | MenuSwatchRow | 'separator';
+/** What a custom row can do with the menu that hosts it. */
+export interface MenuCustomApi {
+  /**
+   * Adds a focusable control to the menu's keyboard order (arrows / Enter work like on any item).
+   * `keepOpen` leaves the menu up after the action; otherwise it closes first, as for an item.
+   */
+  register(button: HTMLButtonElement, onSelect: () => void, options?: { keepOpen?: boolean }): void;
+  close(): void;
+}
+
+/** A row the caller draws itself (the callout's emoji + colour controls): `render` fills `host`. */
+export interface MenuCustomRow {
+  kind: 'custom';
+  render(host: HTMLElement, api: MenuCustomApi): void;
+}
+
+export type MenuEntry = MenuItem | MenuSwatchRow | MenuCustomRow | 'separator';
 
 export interface MenuOptions {
   /** Viewport coordinates the menu should hang off. */
   x: number;
   y: number;
+  /**
+   * Where the menu's bottom edge sits when there is no room below `y` and it flips upward. Defaults to `y`, which is
+   * right for a menu hanging off a point; an anchor with height (an open cell field) passes its top edge, or the flipped
+   * menu would land on top of the anchor.
+   */
+  flipY?: number;
   ariaLabel: string;
   items: readonly MenuEntry[];
   /**
@@ -54,6 +78,12 @@ export interface MenuOptions {
    * from under the menu. That one drives itself from the field's own keys.
    */
   takeFocus?: boolean;
+  /**
+   * Where Escape sends focus when the element that had it at open time is gone
+   * or was the page itself (a mouse press on a table-bar button leaves focus
+   * on the body, or the bar re-renders): the editor, so typing goes on there.
+   */
+  returnFocusTo?: HTMLElement;
   onClose?(): void;
 }
 
@@ -67,23 +97,25 @@ export interface MenuHandle {
 }
 
 /** Keep a fixed-position panel inside the viewport. */
-function place(dom: HTMLElement, x: number, y: number): void {
+function place(dom: HTMLElement, x: number, y: number, flipY: number = y): void {
   dom.style.left = '0px';
   dom.style.top = '0px';
   const rect = dom.getBoundingClientRect();
   const left = Math.max(8, Math.min(x, window.innerWidth - rect.width - 8));
   const below = y + rect.height + 8 <= window.innerHeight;
   dom.style.left = `${Math.round(left)}px`;
-  dom.style.top = `${Math.round(below ? y : Math.max(8, y - rect.height - 8))}px`;
+  dom.style.top = `${Math.round(below ? y : Math.max(8, flipY - rect.height - 8))}px`;
 }
 
 /** Open the menu. Closing happens on Escape, an outside click, scroll or resize. */
 export function openMenu({
   x,
   y,
+  flipY,
   ariaLabel,
   items,
   takeFocus = true,
+  returnFocusTo,
   onClose,
 }: MenuOptions): MenuHandle {
   const dom = document.createElement('div');
@@ -92,6 +124,11 @@ export function openMenu({
   dom.setAttribute('aria-label', ariaLabel);
   dom.style.position = 'fixed';
   dom.style.zIndex = '1200';
+
+  // Where focus was when the menu opened (the editor, usually: the table bar
+  // keeps it there). Escape gives it back; it used to be left on the removed
+  // menu, so typing went nowhere until the next click.
+  const returnFocus = takeFocus && document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
 
   const buttons: HTMLButtonElement[] = [];
   /** Parallel to `buttons` — what each one does, swatches included. */
@@ -131,6 +168,26 @@ export function openMenu({
       continue;
     }
 
+    if ('kind' in entry && entry.kind === 'custom') {
+      const host = document.createElement('div');
+      entry.render(host, {
+        register(button, onSelect, options) {
+          button.addEventListener('mousedown', (event) => event.preventDefault());
+          button.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (options?.keepOpen) onSelect();
+            else run(onSelect);
+          });
+          buttons.push(button);
+          actions.push(onSelect);
+        },
+        close: () => dispose(),
+      });
+      dom.appendChild(host);
+      continue;
+    }
+
     if ('kind' in entry) {
       const row = document.createElement('div');
       row.className = 'folio-tablemenu__swatches';
@@ -163,6 +220,7 @@ export function openMenu({
     button.setAttribute('role', 'menuitem');
     if (entry.danger) button.dataset.danger = 'true';
     if (entry.selected) button.dataset.selected = 'true';
+    if (entry.tone) button.dataset.tone = entry.tone;
     if (entry.icon) button.appendChild(createIcon(entry.icon));
     const label = document.createElement('span');
     label.className = 'folio-tablemenu__label';
@@ -192,13 +250,20 @@ export function openMenu({
       event.preventDefault();
       event.stopPropagation();
       dispose();
+      // A button that opened the menu is not where typing goes; the editor is.
+      const keep = returnFocus?.isConnected && !(returnFocusTo && returnFocus instanceof HTMLButtonElement);
+      const target = keep ? returnFocus : returnFocusTo?.isConnected ? returnFocusTo : null;
+      if (target && (!document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected)) {
+        target.focus({ preventScroll: true });
+      }
       return;
     }
     if (buttons.length === 0) return;
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    // Rows of controls (the colour dots) also answer to Left / Right.
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
       event.preventDefault();
       event.stopPropagation();
-      move(event.key === 'ArrowDown' ? 1 : -1);
+      move(event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : -1);
     }
   });
 
@@ -214,7 +279,7 @@ export function openMenu({
   window.addEventListener('scroll', dispose, true);
 
   document.body.appendChild(dom);
-  place(dom, x, y);
+  place(dom, x, y, flipY);
   highlight();
 
   return {

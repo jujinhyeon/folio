@@ -1,15 +1,17 @@
 // @vitest-environment jsdom
 // @vitest-environment-options { "url": "https://folio.example/" }
 import { markdownLanguage } from '@codemirror/lang-markdown';
-import { Compartment, EditorState, Text } from '@codemirror/state';
+import { Compartment, EditorState, StateEffect, Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterEach, expect, it, vi } from 'vitest';
 import { waitFor } from '@testing-library/react';
 import { wikilinkContextFromLinks } from '../markdown/wikilinks';
 import { link } from '../markdown/ofm/render';
+import { editorServicesFacet } from './editor-services';
 import { markdownEditorExtensions } from './markdown-setup';
 import { livePreview, livePreviewConfig } from './live-preview';
 import { openFieldLinkPopover } from './link-popover';
+import { clearPreviewCache, clearWikilinkPreviewCache, linkPreview } from './link-preview';
 import { documentReferenceDefinitions } from './reference-links';
 
 Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
@@ -21,6 +23,7 @@ function mount(doc: string, shareToken?: string, offerWikilink = vi.fn()) {
   const navigate = vi.fn();
   const wikilinks = wikilinkContextFromLinks([
     link({ linkPath: 'Other', kind: 'page', syntax: 'wikilink', targetPageId: 'OTHER' }),
+    link({ linkPath: 'team/Plan', kind: 'page', syntax: 'wikilink', targetSpace: 'team', targetPageId: 'PLAN' }),
     link({ linkPath: 'Missing', kind: 'unresolved', syntax: 'wikilink' }),
     link({ linkPath: 'mapped.md', kind: 'page', syntax: 'md', mappedMarkdown: true, targetSpace: 'other', targetPageId: 'MAPPED' }),
     link({ linkPath: 'private.md', kind: 'unresolved', syntax: 'md', mappedMarkdown: true }),
@@ -28,7 +31,7 @@ function mount(doc: string, shareToken?: string, offerWikilink = vi.fn()) {
   const view = new EditorView({
     state: EditorState.create({
       doc, extensions: [
-        markdownEditorExtensions(), livePreview,
+        markdownEditorExtensions(), livePreview, linkPreview(),
         livePreviewConfig(true, { pageId: 'HOST', pagePath: 'notes/one.md', space: 'eng', navigate, wikilinks, shareToken, offerWikilink }),
       ],
     }), parent: document.body,
@@ -487,4 +490,103 @@ it('reads the same definitions after an edit as from a fresh document', () => {
     const edited = [...lines.slice(0, i), ...(i % 3 ? [lines[i] + 'x'] : []), ...(i % 4 ? [] : ['```']), ...lines.slice(i + 1)].join('\n');
     expect(read(edited)).toBe(whole(edited));
   }
+});
+
+it.each([
+  ['the text', (links: string) => links],
+  ['a table cell', (links: string) => `| A |\n| --- |\n| ${links} |\n\nend`],
+])('opens a link of %s once, in a new tab, on a modified click', async (_place, write) => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ id: 'TWO', space: 'eng' })));
+  const tab = { opener: {}, location: { href: '' }, close: vi.fn() };
+  const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
+  const { view, navigate } = mount(write('[page](../two.md#part) [mapped](mapped.md#part) [site](https://example.com/x) [[Other]]'));
+  view.dispatch({ selection: { anchor: view.state.doc.length } });
+  for (const modifier of [{ metaKey: true }, { ctrlKey: true }]) {
+    open.mockClear();
+    const anchors = view.contentDOM.querySelectorAll<HTMLAnchorElement>('a[href]');
+    expect(anchors).toHaveLength(4);
+    for (const anchor of anchors) {
+      press(anchor, modifier);
+      const click = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, ...modifier });
+      anchor.dispatchEvent(click);
+      expect(click.defaultPrevented).toBe(true);
+    }
+    expect(open.mock.calls.map(([url]) => url)).toEqual(['about:blank', '/s/other/p/MAPPED#part', 'https://example.com/x', '/s/eng/p/OTHER']);
+    await waitFor(() => expect(tab.location.href).toBe('/s/eng/p/TWO#part'));
+    tab.location.href = '';
+  }
+  expect(navigate).not.toHaveBeenCalled();
+  expect(view.contentDOM.querySelector('.cm-md-cellinput')).toBeNull();
+});
+
+it('opens the page of a link in a table cell in a new tab with the middle button', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ id: 'TWO', space: 'eng' })));
+  const tab = { opener: {}, location: { href: '' }, close: vi.fn() };
+  vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
+  const { view } = mount('| A |\n| --- |\n| [page](../two.md#part) |\n\nend');
+  view.dispatch({ selection: { anchor: view.state.doc.length } });
+  const click = new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 });
+  view.contentDOM.querySelector('td a')!.dispatchEvent(click);
+  expect(click.defaultPrevented).toBe(true);
+  await waitFor(() => expect(tab.location.href).toBe('/s/eng/p/TWO#part'));
+});
+
+it('shows on an edit share link the card of an address in a table cell, and none of a page', async () => {
+  const { view } = mount('| A | B |\n| --- | --- |\n| [site](https://example.com/x) | [page](../two.md) |\n\nend', 'guest');
+  view.dispatch({ selection: { anchor: view.state.doc.length } });
+  const [site, page] = view.contentDOM.querySelectorAll('td a');
+  const hover = (target: Element) => target.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 5, clientY: 5 }));
+  hover(site);
+  await waitFor(() => expect(document.querySelector('.cm-folio-preview')?.textContent ?? '').toContain('https://example.com/x'), { timeout: 2000 });
+  hover(page);
+  await waitFor(() => expect(document.querySelector('.cm-folio-preview')).toBeNull(), { timeout: 2000 });
+  await new Promise(resolve => setTimeout(resolve, 500));
+  expect(document.querySelector('.cm-folio-preview')).toBeNull();
+});
+
+it.each([
+  ['a reference link', '[page][ref]', '/s/eng/p/TWO#part'],
+  ['a wikilink', '[[Other#Part]]', '/s/eng/p/OTHER#part'],
+  ['a wikilink to another space', '[[team/Plan]]', '/s/team/p/PLAN'],
+  ['a link the index maps to another space', '[mapped](mapped.md#part)', '/s/other/p/MAPPED#part'],
+])('opens from the card of %s in a table cell the page and section it names', async (_name, source, address) => {
+  clearPreviewCache();
+  clearWikilinkPreviewCache();
+  const openPage = vi.fn();
+  const open = vi.spyOn(window, 'open').mockReturnValue(null);
+  const links = [
+    link({ linkPath: 'Other', fragment: 'Part', kind: 'page', syntax: 'wikilink', targetPageId: 'OTHER' }),
+    link({ linkPath: 'team/Plan', kind: 'page', syntax: 'wikilink', targetSpace: 'team', targetPageId: 'PLAN' }),
+  ];
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url === '/api/resolve?space=eng&path=two.md') return Response.json({ id: 'TWO', space: 'eng', title: 'Two', path: 'two.md' });
+    if (url === '/api/pages/HOST/meta') return Response.json({ links });
+    if (/^\/api\/pages\/(?:TWO|OTHER|PLAN|MAPPED)$/.test(url)) return Response.json({ markdown: '# Page\n\nThe first lines.' });
+    return new Response('', { status: 404 });
+  }));
+  const { view } = mount(`| A |\n| --- |\n| ${source} |\n\n[ref]: ../two.md#part\n\nend`);
+  view.dispatch({
+    selection: { anchor: view.state.doc.length },
+    effects: StateEffect.appendConfig.of(editorServicesFacet.of({ openMermaidEditor() {}, createChildPage: async () => null, openPage })),
+  });
+  const hover = async () => {
+    view.contentDOM.querySelector('.cm-md-table-widget [data-target]')!.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 5, clientY: 5 }));
+    await waitFor(() => expect(document.querySelector('.cm-folio-preview__body')?.textContent ?? '').toContain('The first lines.'), { timeout: 2000 });
+    return document.querySelectorAll<HTMLButtonElement>('.cm-folio-preview__btn');
+  };
+  const [openButton, newTabButton] = await hover();
+  newTabButton.click();
+  expect(open).toHaveBeenCalledWith(address, '_blank', 'noopener');
+  openButton.click();
+  expect(openPage).toHaveBeenCalledWith(address);
+});
+
+it('keeps the pictures of the grid in a cell of an edit share link', () => {
+  const { view } = mount('| A |\n| --- |\n| ![one](one.png) [site](https://example.com/) |\n\nend', 'guest');
+  view.dispatch({ selection: { anchor: view.state.doc.length } });
+  const label = view.contentDOM.querySelector('td .cm-md-cell-text')!;
+  expect(label.querySelector('a')?.href).toBe('https://example.com/');
+  const picture = label.querySelector<HTMLImageElement>('img.cm-md-cell-img')!;
+  expect(picture.getAttribute('src')).toBe('/files/eng/notes/one.png?share=guest');
+  expect(picture.dataset.sourceTo).toBe(String('![one](one.png)'.length));
 });

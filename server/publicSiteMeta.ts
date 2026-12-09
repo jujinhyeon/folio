@@ -41,6 +41,8 @@ import {
 } from './publicSites.js';
 import { llmsEnabled, llmsTxtUrl, markdownPageUrl, MARKDOWN_KINDS } from './publicLlmsLinks.js';
 import { excerptFromMarkdown } from './shareMeta.js';
+import { previewDescription } from './linkPreviewMarkdown.js';
+import { generatedPreviewUrl } from './linkPreviewImage.js';
 import { readSiteSettings, siteAssetUrl, statSiteAsset } from './spaceAppearance.js';
 import * as storage from './storage.js';
 import type { PageIndexEntry } from './storage.js';
@@ -226,17 +228,21 @@ export async function resolvePublicSiteHead(hostname: string | undefined, pathna
     const description =
       (status === 200 && fields.description) ||
       site.description ||
-      (status === 200 && entry ? excerptFromMarkdown(entry.body ?? '') : '') ||
+      (status === 200 && entry
+        ? entry.kind === 'doc' ? previewDescription(entry.body ?? '', entry.title) : excerptFromMarkdown(entry.body ?? '')
+        : '') ||
       site.tagline ||
       `${record.name} — published with Folio`;
-    const pageImage = status === 200 && entry && fields.image ? absoluteImageUrl(fields.image, origin, entry) : undefined;
+    const imageField = entry?.cover ?? fields.image;
+    const pageImage = status === 200 && entry && imageField ? absoluteImageUrl(imageField, origin, entry) : undefined;
+    const generated = status === 200 && entry ? generatedPreviewUrl(origin, entry) : undefined;
 
     const seo: PublicPageSeo = {
       title,
       description,
       siteName: siteTitle,
       canonical: status === 200 && route.kind !== 'other' ? canonicalPageUrl(base, entry?.id, homePageId, postSlug) : undefined,
-      image: pageImage ?? (ogImage ? `${origin}${ogImage}` : undefined),
+      image: pageImage ?? (route.kind === 'home' && ogImage ? `${origin}${ogImage}` : generated ?? (ogImage ? `${origin}${ogImage}` : undefined)),
       lang: site.lang,
       favicon,
       noindex: !indexable || fields.unlisted || status === 404,

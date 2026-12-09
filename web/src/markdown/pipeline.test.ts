@@ -26,6 +26,17 @@ describe('renderMarkdownToHtml: GFM alerts', () => {
     expect(html).toContain('All content');
   });
 
+  it('an empty title (`> [!WARNING] ` with a trailing blank, what erasing the label in the editor leaves) reads as the default label', () => {
+    const plain = renderMarkdownToHtml('> [!WARNING]\n> body', opts);
+    for (const marker of ['> [!WARNING] \n> body', '> [!WARNING] \t\n> body', '> [!WARNING] ']) {
+      const html = renderMarkdownToHtml(marker, opts);
+      expect(html).toContain('class="md-alert md-alert-warning"');
+      expect(html).toContain('data-alert-label="Warning"');
+      expect(html).not.toContain('[!WARNING]');
+    }
+    expect(renderMarkdownToHtml('> [!WARNING] \n> body', opts)).toBe(plain);
+  });
+
   // Round 22 (SHELL-5): the label used to come from CSS alone
   // (`content: attr(data-alert)`, capitalized), which can only ever show
   // the English marker keyword. It's now resolved via i18next at render
@@ -736,4 +747,36 @@ it('scopes attachments in public and shared Markdown and preserves links on othe
   expect(shared).toContain(`src="/api/share/guest/pages/guide/assets/${name}"`);
   expect(shared).toContain('href="/files/engineering/data.txt?share=guest"');
   expect(shared).toContain(`href="https://elsewhere.example/a/${name}"`);
+});
+
+describe('renderMarkdownToHtml: a table in a toggle', () => {
+  it('renders the table inside the <details> of `> [!toggle]-`', () => {
+    const html = renderMarkdownToHtml('> [!toggle]- Title\n>\n> | a | b |\n> | --- | --- |\n> | 1 | 2 |\n', opts);
+    const details = html.slice(html.indexOf('<details'), html.indexOf('</details>'));
+    expect(details).toContain('<table');
+    expect(details).toContain('<th>a</th>');
+  });
+});
+
+describe('renderMarkdownToHtml: blocks in a toggle body', () => {
+  it('keeps a code fence, a divider and an image inside the <details>', () => {
+    const md = '> [!toggle]- T\n>\n> ```js\n> x\n> ```\n>\n> ---\n>\n> ![alt](a.png)\n\nafter\n';
+    const html = renderMarkdownToHtml(md, opts);
+    const details = html.slice(html.indexOf('<details'), html.indexOf('</details>'));
+    expect(details).toContain('<pre');
+    expect(details).toContain('<hr');
+    expect(details).toContain('<img');
+    expect(html.indexOf('after')).toBeGreaterThan(html.indexOf('</details>'));
+  });
+
+  // The mermaid and pagetree splitters only see top-level blocks, so inside a
+  // toggle these degrade: the diagram source as a plain code block, the page
+  // tree as a placeholder. Pinned so a change here is a decision.
+  it('degrades a mermaid fence to a code block and a ::pagetree to a placeholder inside the <details>', () => {
+    const md = '> [!toggle]- T\n>\n> ```mermaid\n> graph TD\n> ```\n>\n> ::pagetree{depth=2}\n\nafter\n';
+    const html = renderMarkdownToHtml(md, opts);
+    const details = html.slice(html.indexOf('<details'), html.indexOf('</details>'));
+    expect(details).toContain('language-mermaid');
+    expect(details).toContain('folio-directive-fallback');
+  });
 });

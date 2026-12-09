@@ -12,7 +12,7 @@ interface PageLinkContext {
 }
 
 export function followPageLink(anchor: HTMLAnchorElement, context: PageLinkContext): boolean {
-  const { navigate, publicSite, shareToken, showHint, space } = context;
+  const { navigate, shareToken, showHint } = context;
   const route = anchor.dataset.folioNav;
   if (route) {
     navigate(route);
@@ -27,24 +27,53 @@ export function followPageLink(anchor: HTMLAnchorElement, context: PageLinkConte
     return true;
   }
 
-  const href = anchor.href;
-  const hash = anchor.hash;
-  async function open(targetPath: string) {
-    try {
-      if (publicSite) {
-        navigate(publicSite.pageUrl(await publicSite.resolvePath(targetPath)) + hash);
-      } else {
-        const response = await fetch(`/api/resolve?space=${encodeURIComponent(space)}&path=${encodeURIComponent(targetPath)}`);
-        if (!response.ok) throw new Error('unresolved');
-        const meta = (await response.json()) as PageMeta;
-        navigate(`/s/${encodeURIComponent(meta.space)}/p/${encodeURIComponent(meta.id)}${hash}`);
-      }
-    } catch {
-      if (fileFallback) window.open(href, '_blank', 'noopener,noreferrer');
-      else showHint(t('link.notFound', { path }));
-    }
+  const { hash, href } = anchor;
+  pageAddress(path, hash, context).then(navigate, () => {
+    if (fileFallback) window.open(href, '_blank', 'noopener,noreferrer');
+    else showHint(t('link.notFound', { path }));
+  });
+  return true;
+}
+
+async function pageAddress(path: string, hash: string, { publicSite, space }: Pick<PageLinkContext, 'publicSite' | 'space'>): Promise<string> {
+  if (publicSite) return publicSite.pageUrl(await publicSite.resolvePath(path)) + hash;
+  const response = await fetch(`/api/resolve?space=${encodeURIComponent(space)}&path=${encodeURIComponent(path)}`);
+  if (!response.ok) throw new Error('unresolved');
+  const meta = (await response.json()) as PageMeta;
+  return `/s/${encodeURIComponent(meta.space)}/p/${encodeURIComponent(meta.id)}${hash}`;
+}
+
+/**
+ * Opens the page of a link in a new tab. The tab opens at once, inside the
+ * user's gesture, so a popup blocker lets it through; a path gets its address
+ * when the answer arrives.
+ */
+export function openPageLinkInNewTab(anchor: HTMLAnchorElement, context: Omit<PageLinkContext, 'navigate'>): boolean {
+  const { shareToken, showHint } = context;
+  const route = anchor.dataset.folioNav;
+  if (route) {
+    window.open(route, '_blank', 'noopener');
+    return true;
   }
-  void open(path);
+  const path = anchor.dataset.folioLink;
+  const fileFallback = anchor.hasAttribute('data-folio-file');
+  if (!path || (shareToken && fileFallback)) return false;
+  if (shareToken) {
+    showHint(t('link.shareUnavailable'));
+    return true;
+  }
+  const { hash, href } = anchor;
+  const tab = window.open('about:blank', '_blank');
+  if (tab) tab.opener = null;
+  const show = (url: string, features = 'noopener') => {
+    if (tab) tab.location.href = url;
+    else window.open(url, '_blank', features);
+  };
+  pageAddress(path, hash, context).then(show, () => {
+    if (fileFallback) return show(href, 'noopener,noreferrer');
+    tab?.close();
+    showHint(t('link.notFound', { path }));
+  });
   return true;
 }
 
