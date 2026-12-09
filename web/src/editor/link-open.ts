@@ -7,7 +7,7 @@
  */
 import { EditorView, ViewPlugin } from '@codemirror/view';
 import { pageContextFacet } from './live-preview';
-import { openDocumentLinkInNewTab } from './document-links';
+import { openDocumentLinkInNewTab, WIDGET_LINKS } from './document-links';
 import { pageUrl, resolveWikilinkPage } from './link-preview';
 import { cellLinkAt, linkTargetAt, type LinkTarget } from './link-target';
 import { fragmentHash } from '../markdown/wikilinks';
@@ -72,9 +72,11 @@ export function openLinkTarget(view: EditorView, target: LinkTarget): void {
 /** The links of a block's preview are opened by the `<Markdown>` that draws them. */
 const inPreview = (target: EventTarget | null) => Boolean((target as Element | null)?.closest?.('.folio-markdown'));
 
-/** The link under the pointer where the editor draws it as an anchor. */
-const drawnLink = (target: EventTarget | null) =>
-  inPreview(target) ? null : (target as Element | null)?.closest?.<HTMLAnchorElement>('a[href]') ?? null;
+/** The link under the pointer where the editor draws it as an anchor; the links of other widgets are the browser's. */
+const drawnLink = (target: EventTarget | null) => {
+  const anchor = inPreview(target) ? null : (target as Element | null)?.closest?.<HTMLAnchorElement>('a[href]');
+  return anchor && (anchor.matches('.cm-folio-document-link') || anchor.closest(`[${WIDGET_LINKS}]`)) ? anchor : null;
+};
 
 /**
  * The same for a link drawn as an anchor, and for one inside a table cell,

@@ -215,8 +215,12 @@ function openedByPress(event: MouseEvent): boolean {
   return event.detail > 0 && isOpenModifier(event);
 }
 
+/** Marks a widget whose links open as the links of the text: a modified press opens them (link-open.ts). */
+export const WIDGET_LINKS = 'data-folio-widget-links';
+
 /** Opens the links of a widget on a click or Enter, as the links of the text open. */
 export function followWidgetLinks(widget: HTMLElement, view: EditorView): void {
+  widget.setAttribute(WIDGET_LINKS, '');
   const follow = (event: MouseEvent | KeyboardEvent) => {
     const anchor = (event.target as Element).closest<HTMLAnchorElement>('a[href]');
     if (!anchor) return;

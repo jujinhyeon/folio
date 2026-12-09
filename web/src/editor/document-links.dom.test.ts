@@ -2,7 +2,7 @@
 // @vitest-environment-options { "url": "https://folio.example/" }
 import { markdownLanguage } from '@codemirror/lang-markdown';
 import { Compartment, EditorState, StateEffect, Text } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+import { Decoration, EditorView, WidgetType } from '@codemirror/view';
 import { afterEach, expect, it, vi } from 'vitest';
 import { waitFor } from '@testing-library/react';
 import { wikilinkContextFromLinks } from '../markdown/wikilinks';
@@ -600,4 +600,29 @@ it('keeps the pictures of the grid in a cell of an edit share link', () => {
   const picture = label.querySelector<HTMLImageElement>('img.cm-md-cell-img')!;
   expect(picture.getAttribute('src')).toBe('/files/eng/notes/one.png?share=guest');
   expect(picture.dataset.sourceTo).toBe(String('![one](one.png)'.length));
+});
+
+it('leaves a modified click on a link of another widget to the browser', () => {
+  const open = vi.spyOn(window, 'open').mockReturnValue(null);
+  class LinkWidget extends WidgetType {
+    toDOM() {
+      const wrap = document.createElement('div');
+      wrap.innerHTML = '<a href="https://example.com/row">Row</a>';
+      return wrap;
+    }
+  }
+  const view = new EditorView({
+    state: EditorState.create({
+      doc: 'text\n\nend',
+      extensions: [
+        markdownEditorExtensions(), livePreview,
+        livePreviewConfig(true, { pageId: 'HOST', pagePath: 'notes/one.md', space: 'eng', navigate: vi.fn() }),
+        EditorView.decorations.of(Decoration.set([Decoration.widget({ widget: new LinkWidget(), block: true }).range(0)])),
+      ],
+    }), parent: document.body,
+  });
+  views.push(view);
+  const anchor = view.contentDOM.querySelector('a[href="https://example.com/row"]')!;
+  expect(press(anchor, { metaKey: true })).toBe(true);
+  expect(open).not.toHaveBeenCalled();
 });

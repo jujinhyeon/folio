@@ -419,6 +419,11 @@ Plain TypeScript with no DOM lives in `shared/` so both sides import it.
   anchor of a cell is what the card reads. A card takes the space of the page from
   the link index, because a link can lead to another space, and an edit share link
   has no page cards.
+  A modified press (`link-open.ts`) opens a link the editor draws
+  (`cm-folio-document-link`), a link of a widget that calls `followWidgetLinks` and
+  is not a `.folio-markdown` preview (tables, the page tree), and a link whose source
+  is shown (`linkTargetAt`). The links of a details, HTML or MDX preview are opened by
+  the `<Markdown>` that draws them; the links of a base view are left to the browser.
   Because a plain click opens a link, a double-click on a link does not select its
   address or label as upstream's `dblclick-select.ts` does: nothing is selected,
   and a web address opens in a new tab on each click.
