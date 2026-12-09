@@ -29,6 +29,13 @@ const fontSources = [
   { dir: '/usr/share/fonts/truetype/noto', family: 'Noto Sans', files: ['NotoSans-Regular.ttf', 'NotoSans-Bold.ttf'] },
   { dir: '/System/Library/Fonts/Supplemental', family: 'Arial', files: ['Arial.ttf', 'Arial Bold.ttf'] },
 ];
+// Loaded only for text that needs them: they add about 100 ms to a render.
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const cjkFonts = [
+  ['/usr/share/fonts/noto/NotoSansCJK-Regular.ttc', '/usr/share/fonts/noto/NotoSansCJK-Bold.ttc'],
+  ['/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc', '/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc'],
+  ['/System/Library/Fonts/AppleSDGothicNeo.ttc'],
+].find((files) => files.every((file) => existsSync(file))) ?? [];
 const fontSource = fontSources.find(({ dir, files }) => files.every((file) => existsSync(path.join(dir, file))));
 const previewFonts = fontSource && {
   loadSystemFonts: false,
@@ -185,7 +192,8 @@ async function pageDrawing(entry: PageIndexEntry): Promise<string> {
 
 function rasterize(drawing: string, width = 720, height = 405, viewBox = '0 0 720 405'): Resvg {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${height}" viewBox="${viewBox}"><rect width="720" height="405" fill="#eeedf9"/>${drawing}</svg>`;
-  return new Resvg(svg, { font: previewFonts });
+  const font = previewFonts && CJK.test(drawing) ? { ...previewFonts, fontFiles: [...previewFonts.fontFiles, ...cjkFonts] } : previewFonts;
+  return new Resvg(svg, { font });
 }
 
 function coverDrawing(buffer: Buffer): string | undefined {
