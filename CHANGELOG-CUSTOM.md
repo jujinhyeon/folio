@@ -4,7 +4,7 @@ The fork now uses `main` for development and upstream merges. It includes upstre
 
 ## Unreleased
 
-- The fork keeps the history of `custom` through `ec10c8b` on `main`. Upstream merges preserve both sets of commit IDs.
+- The fork keeps the history of `custom` through `ec10c8b` on `main`. Features, fixes and documentation now go directly on `main`. [Upstream updates](AGENTS.md#upstream-updates) use merge commits to preserve both sets of commit IDs.
 - The 0.4.9 update adds the token and review checks to the fork and keeps attachment permissions in place during trash restores. The four new interface languages include the fork's settings and public sites. Korean remains the fallback.
 - The search index now splits Japanese, Korean and Chinese text into individual characters. The fork keeps its title ranking, excerpts and whole-word rule for single characters.
 - Folio 0.4.10 adds Git token rotation and title editing fixes. The fork still repairs missing titles on a local edit. Public posts keep their own outline and respect `toc: false`.

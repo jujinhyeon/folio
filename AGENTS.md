@@ -29,9 +29,9 @@ and an honest description of how the project is made, for anyone curious.
 | [docs/LIMITATIONS.md](docs/LIMITATIONS.md) | What it deliberately does not do. |
 | [docs/MCP.md](docs/MCP.md) | The MCP and REST surface, for agents that *use* Folio. |
 
-Folio is developed in an upstream repository and this one is updated from it
-by release. The documents here are written for this repository; they describe
-the present state and are rewritten, not appended to.
+This fork develops on `main` and integrates Folio releases from `upstream/main`.
+See [Upstream updates](#upstream-updates). Keep the documents here current
+by rewriting outdated sections.
 
 ## Invariants
 
@@ -64,7 +64,9 @@ Breaking one of these is a bug, whatever the task was.
 
 ## Working rules
 
-1. **Branch from `main`**, do the work, merge. No direct edits on `main`.
+1. **Work directly on `main`** for features, fixes and documentation.
+   Commit these changes on `main` when the owner requests a commit.
+   Use a temporary integration branch for [upstream updates](#upstream-updates).
 2. **One agent per working tree.** Two agents in one checkout share one
    branch and one index, and one of them ends up committing onto the other's
    work. Parallel agents get a worktree each.
@@ -83,6 +85,45 @@ Breaking one of these is a bug, whatever the task was.
 8. **Write down what you did.** Update the hand-off document and the
    changelog at the end of the work: what changed, why, what is still open.
    Report failures as failures.
+
+## Upstream updates
+
+`origin/main` is the fork's shared branch. Leave the former `custom` branch
+unchanged. Preserve upstream history with a merge commit for each update.
+Never rebase the fork onto upstream or squash an upstream merge.
+
+1. Check `git status --short --branch` and `git worktree list`. Preserve
+   unrelated work. Use the existing clean `main` checkout when available.
+2. Fetch both remotes with `git fetch origin` and `git fetch upstream`.
+   Select the requested release or revision from `upstream/main`. Record
+   its full commit ID as `<target>`.
+3. On a clean `main`, run `git merge --ff-only origin/main`. Stop if the
+   branches diverge. Review any unpublished commits before pushing.
+4. Stop if `git merge-base --is-ancestor <target> main` succeeds.
+   The fork already contains that revision.
+5. Review `git log --oneline main..<target>` and the upstream changelog.
+   Create a temporary integration branch with `git switch -c <branch> main`.
+6. Run `git merge --no-ff --no-commit <target>` on that branch. Resolve
+   conflicts against the fork's invariants and tests. Check migrations by
+   full filename because both repositories can use the same number.
+7. Record the release, upstream commit and fork-specific decisions in
+   [the hand-off](docs/HANDOFF.md) and [the fork changelog](CHANGELOG-CUSTOM.md).
+8. Review and stage each file you changed, including the documentation.
+   Run the checks in [Working rules](#working-rules).
+   For migration changes, test an upgrade from the previous fork schema
+   in an isolated database. Repeat this step after fixes until checks pass.
+9. Review the full `git diff --cached` against the verified changes.
+   If the owner has not requested a commit, report the checks and stop
+   with the merge pending on the integration branch.
+10. Create the merge commit on the integration branch.
+    Verify that `git rev-parse HEAD^2` equals `<target>`.
+11. Switch to `main` and run `git merge --ff-only <branch>`. If it fails,
+    repeat the integration and checks from the updated `main`.
+12. Push with `git push origin main` only when requested. Confirm that
+    `git ls-remote origin refs/heads/main` reports the local `main` commit.
+    Deployment requires a separate request.
+13. Remove only clean temporary worktrees and merged branches created
+    for this update. Leave the primary checkout on `main` if it started there.
 
 ## English only
 
