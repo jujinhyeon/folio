@@ -91,6 +91,43 @@ describe('collab.movePage rewrites links and commits as one unit (real PG + real
     }
   });
 
+  it('keeps links working when a page or a folder has a space in its name, there and back again', async () => {
+    const space = await storage.createSpace(`Move Links Spaces ${Date.now()}`, null);
+    const dir = storage.getSpaceDir(space.slug);
+    try {
+      await write(dir, 'To sort/Trip plan.md', '# Trip plan\n\n[enc](Packing%20list.md#shoes) [angle](<Packing list.md>) [up](../top.md)\n');
+      await write(dir, 'To sort/Packing list.md', '# Packing list\n\n[plan](Trip%20plan.md)\n');
+      await write(dir, 'top.md', '# Top\n\n[enc](To%20sort/Trip%20plan.md) [angle](<To sort/Trip plan.md> "T")\n');
+      await write(dir, 'Old notes/index.md', '# Old notes\n');
+      await write(dir, 'folder-link.md', '# Folder link\n\n[notes](Old%20notes/)\n');
+      await storage.scanSpace(space.slug);
+      const planId = await entryId(space.slug, 'To sort/Trip plan.md');
+      const listId = await entryId(space.slug, 'To sort/Packing list.md');
+      const topId = await entryId(space.slug, 'top.md');
+      const linkSources = async (id: string) => (await links.getBacklinks(id)).map((b) => b.id).sort();
+      await gitSync.commitNow(space.slug, 'baseline', AUTHOR);
+
+      await collab.movePage(planId, 'travel', AUTHOR);
+      expect(await bodyOf(space.slug, 'travel/Trip plan.md')).toBe(
+        '# Trip plan\n\n[enc](../To%20sort/Packing%20list.md#shoes) [angle](<../To sort/Packing list.md>) [up](../top.md)\n',
+      );
+      expect(await bodyOf(space.slug, 'To sort/Packing list.md')).toBe('# Packing list\n\n[plan](../travel/Trip%20plan.md)\n');
+      expect(await bodyOf(space.slug, 'top.md')).toBe('# Top\n\n[enc](travel/Trip%20plan.md) [angle](<travel/Trip plan.md> "T")\n');
+      expect(await linkSources(planId)).toEqual([listId, topId].sort());
+      expect(await linkSources(listId)).toEqual([planId]);
+
+      await collab.movePage(await entryId(space.slug, 'Old notes/index.md'), 'travel', AUTHOR);
+      expect(await bodyOf(space.slug, 'folder-link.md')).toBe('# Folder link\n\n[notes](travel/Old%20notes/)\n');
+
+      await collab.movePage(planId, 'To sort', AUTHOR);
+      expect(await bodyOf(space.slug, 'top.md')).toBe('# Top\n\n[enc](To%20sort/Trip%20plan.md) [angle](<To sort/Trip plan.md> "T")\n');
+      expect(await linkSources(planId)).toEqual([listId, topId].sort());
+      expect(await linkSources(listId)).toEqual([planId]);
+    } finally {
+      await deleteTestSpace(space.slug);
+    }
+  });
+
   it('moves an index page with its whole directory: co-moved links stay as written, outward and incoming links are fixed, files inside move along', async () => {
     const space = await storage.createSpace(`Move Links Index ${Date.now()}`, null);
     const dir = storage.getSpaceDir(space.slug);

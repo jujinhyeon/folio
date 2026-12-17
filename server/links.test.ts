@@ -3,6 +3,7 @@ import { deleteTestSpace, setUpTestSchema } from './db/testSchema.js';
 import * as storage from './storage.js';
 import * as links from './links.js';
 import { query } from './db/pool.js';
+import { buildPagePathIndex } from './wikilinks.js';
 
 describe('links / backlinks (real PG)', () => {
   let teardownSchema: () => Promise<void>;
@@ -131,6 +132,12 @@ describe('rewriteRelativeLinks (round 22 slug-rename link rewriter, pure — no 
     expect(out).toBe('[t](new-slug.md "A Title") [f](new-slug.md#section) [q](new-slug.md?x=1)\n');
   });
 
+  it('rewrites a link in angle brackets as a whole: parentheses in the name, the #fragment and the title stay inside or after the brackets', () => {
+    const body = '[t](<Old (draft).md> "T") [f](<Old (draft).md#My part>) [o](<Other (draft).md>)\n';
+    const out = links.rewriteRelativeLinks(body, 'docs', 'docs/Old (draft).md', 'docs/New name.md');
+    expect(out).toBe('[t](<New name.md> "T") [f](<New name.md#My part>) [o](<Other (draft).md>)\n');
+  });
+
   it('rewrites BOTH an explicit "dir/index.md" link and an implicit bare-directory link to a renamed directory-index, preserving each one\'s own style', () => {
     const body = '[explicit](old-name/index.md) [implicit](old-name) [implicit-slash](old-name/)\n';
     const out = links.rewriteRelativeLinks(body, '', 'old-name/index.md', 'new-slug/index.md');
@@ -225,5 +232,77 @@ describe('rebaseRelativeLinks (move link rewriter, pure — no DB)', () => {
   it('leaves a link that already escaped the space (broken before the move) untouched', () => {
     const body = '[a](../../outside.md)\n';
     expect(links.rebaseRelativeLinks(body, 'a', 'b/c', none)).toBe(body);
+  });
+
+  it('follows a percent-encoded link to a moved page or folder, and keeps the way the href was escaped', () => {
+    const files = new Map([
+      ['a/My page.md', 'b/My page.md'],
+      ['a/Café.md', 'b (old)/Café.md'],
+    ]);
+    const dirs = new Map([['My folder', 'Old things/My folder']]);
+    const body = '[t](My%20page.md?q=1#part "T") [e](Caf%C3%A9.md) [r](Café.md) ![p](../My%20folder/pic.png)\n';
+    expect(links.rebaseRelativeLinks(body, 'a', 'a', files, dirs)).toBe(
+      '[t](../b/My%20page.md?q=1#part "T") [e](../b%20%28old%29/Caf%C3%A9.md) [r](../b%20%28old%29/Café.md) ![p](../Old%20things/My%20folder/pic.png)\n',
+    );
+  });
+
+  it('escapes the spaces and parentheses of a folder that a moved doc now has to name', () => {
+    const body = '[s](sibling.md) [p](My%20page.md) ![i](img/pic.png)\n';
+    expect(links.rebaseRelativeLinks(body, 'My folder (old)', 'guides', none)).toBe(
+      '[s](../My%20folder%20%28old%29/sibling.md) [p](../My%20folder%20%28old%29/My%20page.md) ![i](../My%20folder%20%28old%29/img/pic.png)\n',
+    );
+  });
+
+  it('re-aims a link in angle brackets, the form the editor writes for a path with a space', () => {
+    const files = new Map([['a/My page.md', 'b/My page.md']]);
+    const body = '[t](<My page.md>) [h](<My page.md#part> "T") [o](<other page (old).md>)\n';
+    expect(links.rebaseRelativeLinks(body, 'a', 'a', files)).toBe('[t](<../b/My page.md>) [h](<../b/My page.md#part> "T") [o](<other page (old).md>)\n');
+    expect(links.rebaseRelativeLinks(body, 'a', 'c', files)).toBe('[t](<../b/My page.md>) [h](<../b/My page.md#part> "T") [o](<../a/other page (old).md>)\n');
+  });
+
+  it('keeps encoded links between co-moved pages verbatim, and a file whose own name holds %20 is the one that moved', () => {
+    const files = new Map([
+      ['a/one.md', 'z/one.md'],
+      ['a/My page.md', 'z/My page.md'],
+    ]);
+    const body = '[p](My%20page.md) [q](<My page.md>)\n';
+    expect(links.rebaseRelativeLinks(body, 'a', 'z', files)).toBe(body);
+    expect(links.rebaseRelativeLinks('[l](My%20page.md)\n', 'a', 'a', new Map([['a/My%20page.md', 'b/My%20page.md']]))).toBe('[l](../b/My%2520page.md)\n');
+  });
+
+  it('tells a name that holds %20 from the name it would decode to: the folder that moved, and the page that stayed', () => {
+    const dirs = new Map([['My%20folder', 'b/My%20folder']]);
+    expect(links.rebaseRelativeLinks('![i](My%20folder/pic.png)\n', '', '', none, dirs)).toBe('![i](b/My%2520folder/pic.png)\n');
+    const before = ['a/My page.md', 'a/My%20page.md'];
+    const wiki = { oldIndex: buildPagePathIndex(before), newIndex: buildPagePathIndex(['b/My page.md', 'a/My%20page.md']) };
+    expect(links.rebaseRelativeLinks('[l](My%20page.md)\n', 'a', 'a', new Map([['a/My page.md', 'b/My page.md']]), none, wiki)).toBe('[l](My%20page.md)\n');
+  });
+
+  it('reads a path with balanced parentheses as a whole', () => {
+    const files = new Map([['a/plan(1).md', 'b/plan(1).md']]);
+    const body = '[l](plan(1).md#part) ![i](shot(2(b)).png "T (x)") [m](x.md "T (y")\n';
+    expect(links.rebaseRelativeLinks(body, 'a', 'a', files)).toBe('[l](../b/plan%281%29.md#part) ![i](shot(2(b)).png "T (x)") [m](x.md "T (y")\n');
+    expect(links.rebaseRelativeLinks(body, 'a', 'c', files)).toBe('[l](../b/plan%281%29.md#part) ![i](../a/shot%282%28b%29%29.png "T (x)") [m](../a/x.md "T (y")\n');
+  });
+
+  it('keeps the escapes an href had and adds only those a path needs', () => {
+    expect(links.rebaseRelativeLinks('[p](q%7Cr.md) [a](A%26copy;.md) [e](A&amp;B.md) [u](under\\_score.md)\n', 'a', 'c', none)).toBe(
+      '[p](../a/q%7Cr.md) [a](../a/A%26copy;.md) [e](../a/A&amp;B.md) [u](../a/under\\_score.md)\n',
+    );
+    expect(links.rebaseRelativeLinks('[c](../note%3A1.md)\n', 'a/b', 'a', none)).toBe('[c](note%3A1.md)\n');
+    expect(links.rebaseRelativeLinks('[l](<my page.md>)\n', 'C# notes', 'a', none)).toBe('[l](<../C%23 notes/my page.md>)\n');
+  });
+
+  it('text with an unclosed "<" or "(" does not hide the link after it', () => {
+    expect(links.rebaseRelativeLinks('[n](<tbd) -> later. See [b](c.md)\n', 'a', 'g', none)).toBe('[n](<tbd) -> later. See [b](../a/c.md)\n');
+    const body = '- [wiki](https://example.com/Foo_(bar)\n- [b](c.md)\n';
+    expect(links.rebaseRelativeLinks(body, 'a', 'g', none)).toBe('- [wiki](https://example.com/Foo_(bar)\n- [b](../a/c.md)\n');
+    expect(links.rewriteRelativeLinks(body, 'a', 'a/c.md', 'a/d.md')).toBe('- [wiki](https://example.com/Foo_(bar)\n- [b](d.md)\n');
+  });
+
+  it('leaves parentheses it cannot pair as they are, and reads a data: image of any size', () => {
+    expect(links.rebaseRelativeLinks('[l](f(a(b(c))).md)\n', 'a', 'g', none)).toBe('[l](../a/f(a(b(c))).md)\n');
+    const image = `![i](data:image/png;base64,${'A'.repeat(12_000_000)})\n`;
+    expect(links.rebaseRelativeLinks(`${image}[b](c.md)\n`, 'a', 'g', none) === `${image}[b](../a/c.md)\n`).toBe(true);
   });
 });

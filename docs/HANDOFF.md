@@ -1399,7 +1399,11 @@ Each of these was a real defect. They are here so that nobody pays twice.
   version as a preview without change marks, and an Office version has no in-browser preview in the history
   panel (only a download; a PDF is previewed).
 - Moving or renaming a page rewrites `[text](path)` links and images, but not
-  HTML tags or reference-style links.
+  HTML tags, reference-style links or the link around an image
+  (`[![alt](a.png)](page.md)`), and a link without the `.md` of its page
+  (`[text](page)`) is not followed. Renaming a folder does not follow a link to
+  the folder itself that is percent-encoded (`[text](My%20folder/)`), and does
+  not escape a space in the new name there; moving the folder does both.
 - Offline mode does not cover data tables, forms, uploads or templates.
 - Reactions exist on whiteboard shapes only, not on documents, tables or
   comments, and live in the database, not in the board's file or in Git.

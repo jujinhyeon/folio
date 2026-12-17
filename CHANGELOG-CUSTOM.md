@@ -4,6 +4,7 @@ The fork now uses `main` for development and upstream merges. It includes upstre
 
 ## Unreleased
 
+- Links keep working after a page is moved when the name of a page or a folder has a space, parentheses or another escaped character. The move now follows links written as `My%20page.md`, as `plan(1).md` and as `<My page.md>`, which is the form the editor writes, and escapes such a folder when a moved page has to name it. Before, most of these links broke, also between two pages that moved together. Renaming a page now also follows `plan(1).md` and `<My page (old).md#part>`, and keeps the fragment inside the brackets.
 - The fork keeps the history of `custom` through `ec10c8b` on `main`. Features, fixes and documentation now go directly on `main`. [Upstream updates](AGENTS.md#upstream-updates) use merge commits to preserve both sets of commit IDs.
 - The 0.4.9 update adds the token and review checks to the fork and keeps attachment permissions in place during trash restores. The four new interface languages include the fork's settings and public sites. Korean remains the fallback.
 - The search index now splits Japanese, Korean and Chinese text into individual characters. The fork keeps its title ranking, excerpts and whole-word rule for single characters.

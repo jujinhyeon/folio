@@ -54,17 +54,28 @@ function relativeHref(fromDir: string, toPath: string): string {
 
 /**
  * A new href written the way the old one was: percent-encoded. Non-ASCII letters are escaped only when the old
- * href escaped them too (`%D0%9C…`); otherwise they stay readable, with just the characters that break a link escaped.
+ * href escaped them too (`%D0%9C…`), and so is any other character; otherwise they stay readable, with just the
+ * characters that break a link escaped. Spaces and parentheses break nothing inside angle brackets (`<My page.md>`),
+ * and parentheses stay when the old href has unpaired ones: LINK_RE_CAPTURED cut it short, the rest follows the link.
  */
-function escapeHrefLike(href: string, like: string): string {
-  const full = /%[89a-f][0-9a-f]/i.test(like);
-  return href
-    .split('/')
-    .map((seg) => (seg === '..' || seg === '.' ? seg : full ? encodeURIComponent(seg) : seg.replace(/[%\s()#?<>]/g, (c) => encodeURIComponent(c).replace(/\(/g, '%28').replace(/\)/g, '%29'))))
-    .join('/');
+function escapeHrefLike(href: string, like: string, angle = false): string {
+  const nonAscii = /%[89a-f][0-9a-f]/i.test(like);
+  const escapedBefore = decodeURIComponent((like.match(/%[0-7][0-9a-f]/gi) ?? []).join(''));
+  const cutShort = like.split('(').length !== like.split(')').length;
+  const breaks = angle ? /[%#?<>|:]/ : cutShort ? /[%\s#?<>|:]/ : /[%\s()#?<>|:]/;
+  return [...href]
+    .map((c) => (c !== '/' && ((nonAscii && c > '\x7f') || escapedBefore.includes(c) || breaks.test(c)) ? encodeURIComponent(c).replace('(', '%28').replace(')', '%29') : c))
+    .join('');
 }
 
-const LINK_RE_CAPTURED = /(\[[^\]]*\])\(([^)]+)\)/gd;
+/**
+ * `[text](destination "title")`. The destination is `<…>`, or a path whose parentheses are paired (two levels);
+ * when neither fits, everything up to the first `)` is taken.
+ */
+const PAIRED_PARENS = String.raw`\([^()\s]*(?:\([^()\s]*\)[^()\s]*)*\)`;
+const PLAIN_PATH = String.raw`(?=[^\s)])[^()\s]*(?:${PAIRED_PARENS}[^()\s]*)*`;
+const TITLE = String.raw`(?:\s+["'(][^)]*|\s*)`;
+const LINK_RE_CAPTURED = new RegExp(String.raw`(\[[^\]]*\])\((\s*<[^<>\n]*>${TITLE}|\s*${PLAIN_PATH}${TITLE}|[^)]+)\)`, 'gd');
 
 /**
  * Applies `fn` to every markdown link `[text](href)` of `body` that is not
@@ -204,14 +215,14 @@ export function rewriteRelativeLinks(
     if (resolvedTarget === oldTargetRelPath) {
       newHrefPath = relativeHref(sourceDir, newTargetRelPath);
       if (escaped) newHrefPath = escapeHrefLike(newHrefPath, p);
-      else if (angle) newHrefPath = `<${newHrefPath}>`;
-      else if (/[\s()]/.test(newHrefPath)) newHrefPath = newHrefPath.replace(/ /g, '%20').replace(/\(/g, '%28').replace(/\)/g, '%29');
+      else if (!angle && /[\s()]/.test(newHrefPath)) newHrefPath = newHrefPath.replace(/ /g, '%20').replace(/\(/g, '%28').replace(/\)/g, '%29');
     } else if (oldDirForImplicit !== null && newDirForImplicit !== null && resolved === oldDirForImplicit) {
       newHrefPath = relativeHref(sourceDir, newDirForImplicit) + (hadTrailingSlash ? '/' : '');
     }
     if (newHrefPath === null) return full;
 
-    return `${bracketText}(${newHrefPath}${queryStr}${hash}${titleSuffix})`;
+    const destination = `${newHrefPath}${queryStr}${hash}`;
+    return `${bracketText}(${angle ? `<${destination}>` : destination}${titleSuffix})`;
   });
 
   if (!wiki) return rewritten;
@@ -263,11 +274,13 @@ export function rebaseRelativeLinks(
 ): string {
   const rewritten = mapMarkdownLinks(body, (full: string, bracketText: string, hrefRaw: string) => {
     const trimmed = hrefRaw.trim();
-    const spaceIdx = trimmed.search(/\s/);
-    const pathPart = spaceIdx === -1 ? trimmed : trimmed.slice(0, spaceIdx);
+    const angleClose = trimmed.startsWith('<') ? trimmed.indexOf('>') : -1;
+    const angle = angleClose > 0;
+    const spaceIdx = angle ? angleClose + 1 : trimmed.search(/\s/);
+    const pathPart = angle ? trimmed.slice(1, angleClose) : spaceIdx === -1 ? trimmed : trimmed.slice(0, spaceIdx);
     const titleSuffix = spaceIdx === -1 ? '' : trimmed.slice(spaceIdx);
 
-    if (/^[a-z][a-z0-9+.-]*:/i.test(pathPart) || pathPart.startsWith('/')) return full;
+    if (/^(?:[a-z][a-z0-9+.-]*:|[/<])/i.test(pathPart)) return full; // external, root-relative, or an unclosed `<` (not a link)
 
     let p = pathPart;
     let hash = '';
@@ -284,14 +297,29 @@ export function rebaseRelativeLinks(
     }
     if (!p) return full; // pure #fragment link within the same page
 
-    const resolvedOld = resolveRelative(oldDir, p);
-    if (resolvedOld === null) return full; // already escaped the space: broken before the move, leave it
+    let decoded = p;
+    if (p.includes('%')) {
+      try {
+        decoded = decodeURIComponent(p);
+      } catch {
+        /* a malformed escape: the path stays as written */
+      }
+    }
+    // `My%20page.md` means `My page.md`, unless a name on disk holds the escape itself (the index tries the path as written first).
+    const written = resolveRelative(oldDir, p);
+    const unescaped = resolveRelative(oldDir, decoded);
+    if (written === null || unescaped === null) return full; // already escaped the space: broken before the move, leave it
+    const moves = (path: string) => mapMovedPath(path, movedFiles, movedDirs) !== path;
+    const asWritten = movedFiles.has(written) || wiki?.oldIndex.paths.has(written) || (moves(written) && !moves(unescaped));
+    const resolvedOld = asWritten ? written : unescaped;
     const target = mapMovedPath(resolvedOld, movedFiles, movedDirs);
-    if (resolveRelative(newDir, p) === target) return full; // still resolves to the right place as written
+    if (resolveRelative(newDir, p) === target || resolveRelative(newDir, decoded) === target) return full; // still resolves to the right place as written
 
     let newHref = relativeHref(newDir, target) || '.';
     if (p.endsWith('/') && !newHref.endsWith('/')) newHref += '/';
-    return `${bracketText}(${newHref}${queryStr}${hash}${titleSuffix})`;
+    newHref = escapeHrefLike(newHref, p, angle && !p.includes('%'));
+    const destination = `${newHref}${queryStr}${hash}`;
+    return `${bracketText}(${angle ? `<${destination}>` : destination}${titleSuffix})`;
   });
   if (!wiki) return rewritten;
   // A wikilink needs no change when its text still resolves to the target's new place (a bare `[[page]]` after a move almost always does); a path-style one follows its target or its moving source.
@@ -324,6 +352,8 @@ export async function findDocsMentioning(space: string, relPaths: string[], dirs
     else if (/\.mdx?$/i.test(file) && file.length > '.md'.length) stems.add(file.replace(/\.mdx?$/i, ''));
   }
   if (names.size === 0 && stems.size === 0) return [];
+  // A link may hold the name percent-encoded (`My%20folder/`).
+  for (const n of [...names]) names.add(escapeHrefLike(n, '')).add(escapeHrefLike(n, '%C3%A9')).add(encodeURIComponent(n));
   const like = (n: string) => `%${n.replace(/[\\%_]/g, '\\$&')}%`;
   const rows = await query<{ id: string }>(
     `SELECT id FROM pages_index
