@@ -8,7 +8,7 @@ const bundles = bundlesFrom(import.meta.glob('../app/i18n/*.json', { eager: true
 describe('interface languages', () => {
   it('come from the shipped bundles, Korean first', () => {
     expect([...UI_LANGUAGES].sort()).toEqual(Object.keys(bundles).sort());
-    expect([...UI_LANGUAGES]).toEqual(['ko', 'uk', 'en']);
+    expect(UI_LANGUAGES.slice(0, 3)).toEqual(['ko', 'uk', 'en']);
   });
 });
 
@@ -49,7 +49,7 @@ describe('pickInitialLanguage', () => {
   });
 
   it('falls back to Korean when nothing matches', () => {
-    expect(pickInitialLanguage(null, ['de-DE', 'fr'])).toBe('ko');
+    expect(pickInitialLanguage(null, ['de-DE', 'it'])).toBe('ko');
     expect(pickInitialLanguage(null, [])).toBe('ko');
   });
 });

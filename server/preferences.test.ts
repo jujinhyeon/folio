@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { UI_LANGUAGE_CODES } from '../shared/uiLanguage.js';
 import { updateMyPreferencesBodySchema } from '../shared/contracts.js';
 import { setUpTestSchema } from './db/testSchema.js';
 import * as authStore from './auth/store.js';
@@ -35,10 +36,11 @@ describe('user language preference (round 10, real PG)', () => {
 
   it('lang can be changed repeatedly across all supported languages', async () => {
     const user = await authStore.createUser({ email: 'multi-lang@prefs-test.local', name: 'Multi', passwordHash: 'x', isAdmin: false });
-    for (const lang of ['ko', 'uk', 'en'] as const) {
+    for (const lang of UI_LANGUAGE_CODES) {
       const updated = await authStore.updateUserLang(user.id, lang);
       expect(updated.lang).toBe(lang);
     }
+    await authStore.updateUserLang(user.id, 'en');
   });
 
   it('migration 048 moves a stored ru to uk and the column stops accepting ru', async () => {

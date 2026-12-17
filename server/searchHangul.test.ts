@@ -49,10 +49,17 @@ describe('search in Korean, Chinese and Japanese text (real PG)', () => {
     expect(await titles('京都')).toEqual(['Tokyo']);
   });
 
+  it('finds adjacent characters even when a character exceeds the vector position limit', async () => {
+    await page('Repetitions', '가 '.repeat(300) + '가나다');
+    await page('Separated', '가 나다');
+    expect(await titles('가나')).toEqual(['Repetitions']);
+  });
+
   it('still needs every word, and combines with words of other scripts in any case', async () => {
     expect(await titles('백업 복구')).toEqual(['Nightly job']);
     expect(await titles('ready 백업')).toEqual([]);
     expect(await titles('mcp서버')).toEqual(['Connector']);
+    expect(await titles('cp서버')).toEqual(['Connector']);
     expect(await titles('connector 서버')).toEqual(['Connector']);
   });
 
@@ -119,6 +126,7 @@ describe('search in Korean, Chinese and Japanese text (real PG)', () => {
 
   it('matches a single character and a word of another script as whole words only', async () => {
     expect(await titles('책')).toEqual([]);
+    expect(await titles('"책"')).toEqual([]);
     expect(await titles('port')).toEqual([]);
   });
 

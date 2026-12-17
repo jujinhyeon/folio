@@ -2,7 +2,7 @@
 
 Notable changes to Folio. Versions follow [Semantic Versioning](https://semver.org/).
 
-For changes integrated into the `custom` branch, see the [fork changelog](CHANGELOG-CUSTOM.md).
+For changes to this fork, see the [fork changelog](CHANGELOG-CUSTOM.md).
 
 ## [Unreleased]
 
@@ -22,7 +22,7 @@ For changes integrated into the `custom` branch, see the [fork changelog](CHANGE
 
 - Pocket ID browser sessions can now expire after 14 days of inactivity and require a fresh passkey after 30 days. Operators can enable this for one OIDC provider.
 
-- Custom branch pushes and pull requests run the source checks. Release publishing is restricted to the upstream repository.
+- Pushes to `main` and pull requests run the source checks. Release publishing is restricted to the upstream repository.
 
 - Spaces open in the graph by default. Space admins can choose Space home as the first view in Space settings.
 
@@ -39,14 +39,87 @@ For changes integrated into the `custom` branch, see the [fork changelog](CHANGE
 
 - Signed-in readers can follow repository-root note links across folder-backed spaces on the same Git branch.
 
+## [0.4.10] - 2026-12-17
+
+Mostly fixes: git tokens and the editor. Several of them come from outside contributors (see the entries).
+
 ### Added
 
-- Whiteboards: right-click a shape to see who added it, who last edited it and who reacted to it.
+- **Replace access token** in the space menu (space administrators): sets a new https token for a space that already has a repository, so an expired token can be rotated and a space restored as `<slug>-restored` can sync with a private remote again. `PUT /api/spaces/:space/git/token` (browser session only; an API token gets 403) checks with a dry-run push, which writes nothing, that the token can push to the repository before saving it: if that fails (token refused or repository unreachable), it answers 400 and the current token stays. An empty token removes it; a space without a repository or with an SSH repository answers 400. Contributed by Damien Degois ([@babs](https://github.com/babs), #64).
+- **Anonymous answers on a form's share dialog.** The share dialog of a form has an **Accept answers without signing in** switch (the form's own public flag); creating the first link on a closed form turns it on. A guest who opens a form that cannot take anonymous answers sees a notice and a disabled Submit button up front, instead of a refusal after filling it in, and the refusals are translated. A signed-in member who opens the form's share link is no longer told the form is closed.
+- **Table of contents, Notes and TODO on shared and public pages.** A page opened through a share link or on a public site has the same outline panel as in the app: a table of contents indented by heading level, and the Notes and TODO sections of the page.
+- **A compact link card in Microsoft Teams** for share links and public-site links: the page's preview image, title and description in a small card instead of a large one.
+
+### Changed
+
+- The "we updated the design" hints no longer appear.
 
 ### Fixed
 
+- A git remote that answers a redirect to another host no longer receives the access token. Authenticated git operations (clone, fetch, push, the token check, branch probes with a token) do not follow redirects, and the credential helper answers only for the host of the repository's own URL. A repository that moved to another address on the same host now fails with git's redirect error until its URL is updated. Git's own credential helpers (the OS keychain, `credential.helper` from the host's git config) no longer see Folio's tokens either: authenticated operations run with the helper list reset (Damien Degois, #64).
+- A repository URL with a username or password (`https://user:token@host/x.git`) is no longer shown to every member of the space or written into error messages: the sidebar menu, the space API and `last_error` show the URL without the credentials. Creating a space from such a URL, connecting one, and probing branches with it are refused with 400 (put the token in the token field). Spaces already stored with such a URL keep syncing as before.
+- On a public site, a link to another page in the text carries the page's public address, so copying the link or opening it in a new window opens the page instead of a 404 (reported in #66).
+- Below 1100px (a narrow screen) the show/hide panel button in the editor chrome is hidden. It only toggles the docked outline, which is not on screen at that width, so the click did nothing. The floating outline button opens the outline and is hidden while that drawer is open. Contributed by Yuriy Stryzhak ([@yuriy-stryzhak](https://github.com/yuriy-stryzhak), #53).
+- On a phone the sidebar drawer has a close button beside its top row, the same size as a dialog's close button. The dimmed backdrop and Escape still close it.
+- Dialogs, including Folio AI settings, open above the Folio AI chat, so the settings are no longer hidden behind it on a narrow screen.
+- The tree no longer offers Move, Change slug or Duplicate on a space's home page, and no longer lets you drag it: the server refuses all three. A refused action is hidden on a space's root row (Damien Degois, #60).
+- The TODO assignee filter in the outline is readable in the dark theme: its options take the colour of the select instead of near-black text on a dark background (Damien Degois, #61).
+- A refused `connect-git` (space already connected, non-empty or unreachable repository) no longer removes the git token the space already had. The token sent with the request is saved only once the space is connected, and a `connect-git` without a token removes a token left under the space's slug instead of sending it to the new repository.
+- Reading a form no longer writes to it. When its paired table has moved or changed slug, `read_page`, a submission and the form page shown to a viewer, a share-link guest or a public-site visitor leave the form file unchanged. An editor opening the form in the web app or `update_form` still fixes the stored `table:` path; `GET /api/forms/:id/table` with an API token no longer does (Damien Degois, #62). The etag `read_page` returns is accepted by the next `update_form` instead of failing once with a conflict. `read_page` returns `form.table.id: null` when the reader may not read the paired table.
+- A database connection lost during a transaction fails that one request instead of stopping the server. A PostgreSQL restart or failover, `idle_in_transaction_session_timeout` or an administrator ending the session used to exit the process. The server discards the broken connection and the next query opens a new one (Damien Degois, #59).
+- At startup, the server no longer registers an empty directory under `data/repos` as a space, nor a directory whose name starts with a dot. A crash during space creation can leave an empty directory. The server logs a warning and leaves it in place. A folder dropped into `data/repos` under any other name, such as an Obsidian vault with spaces or capital letters in its name, is still registered (Damien Degois, #59).
+- A space restored from the trash comes back in the agent mode it had (**Send edits for review** or direct), also when it is restored as `<slug>-restored`. A space deleted before this version still comes back in direct mode (Damien Degois, #58).
+- At startup, trash files left by older versions without a trash record are no longer filed under a newer space of the same name when their own space was deleted after them: the files stay on disk, a warning names them, and the new space's administrators neither see nor restore them. Entries are still recorded after a database loss or a re-registration of spaces, and a deleted whole space is still recorded (Damien Degois, #58).
+- A page title typed directly in the editor stays as typed (Marek, [@marekhanzlik](https://github.com/marekhanzlik), #56). Before, a refetch while the title was cleared or retyped wrote the old title under the caret, in this tab or in a collaborator's, and broke the edit. The fork waits for a local edit before inserting a missing title. Opening or refetching a page leaves the text unchanged. A title that renames the file also no longer rebuilds the editor under the person typing it.
+- On a page whose only content is its title, Ctrl+A and typing now replaces the title instead of keeping the old one and turning the typed text into the first paragraph. This made a freshly created page's title impossible to change that way.
+- Clicking into the title and typing works again. The properties panel under the title sat on the H1's line break, so every keystroke in the title was read back from the DOM without that break, looked like a replacement of the rest of the page and was refused by the H1 guard. The panel is now anchored on the next line and still draws directly under the title.
+- Typing in front of the title's `#` marker, as Source view shows it, keeps one marker: the text becomes the start of the title instead of adding a second `#` to the line. Backspace on the blank after `#` restores the blank instead of duplicating the marker.
+- Ctrl+A and typing on a page with a body keeps the title and puts the typed text in place of the body on one line; a line break used to appear after the first character. Japanese and other IME input over such a selection (on a page that is only its title or whose body is one line), or in front of the `#` marker in Source view, no longer doubles the first character.
+- On a form's page, `update_form` and `create_form` no longer reveal the id of the paired table to an editor who cannot read that table.
+- A table's pickers open above dialogs, and the sidebar drawer keeps keyboard focus when the tree redraws.
+- Backspace and Delete no longer glue text onto a table, and no longer put it above a horizontal rule.
+- Bold, italic, strikethrough and code markers stay flush against the text when it is read back from pasted HTML or a table cell, so `** x **` is no longer written. Bold on a broken `**x **` pair removes it, bold next to bold extends it instead of writing four asterisks, and **Clear formatting** and the Bold and Italic buttons repair runs of four or more asterisks around text.
+- **Clear formatting** turns a whole heading or quote back into a paragraph and removes links. In live mode, backslash escapes are folded away.
+- Pasting from ChatGPT gives clean Markdown: tight lists, fenced code, one bold pair and as few escapes as possible.
+- Pasting a block (a table, a list, a code fence) on an empty line keeps one blank line on each side.
+- The outline indents the table of contents by the heading's real level.
+
+## [0.4.9] - 2026-12-13
+
+Security release. Fixes the authorization gaps reported privately in [GHSA-q7mj-rv5j-pw2m](https://github.com/evergreen-it-dev/folio/security/advisories/GHSA-q7mj-rv5j-pw2m) by Damien Degois ([@babs](https://github.com/babs)).
+
+### Added
+
+- Spanish (Español), Brazilian Portuguese (Português) and French (Français) interfaces: the web interface, offline reader, server-generated text, emoji search and editor aliases, palette names, writing-rules feedback and the whiteboard toolbar. All three can be selected and saved (migration 069) without changing existing language preferences or defaults. The translations are machine-made; fixes from native speakers are welcome.
+- Japanese interface (日本語): the web interface, offline reader, server-generated text, emoji search and editor aliases, palette names, writing-rules feedback and the whiteboard toolbar. Japanese can be selected and saved (migration 068) without changing existing language preferences or defaults.
+- The README in Ukrainian, Japanese, Korean, Spanish, Brazilian Portuguese and French (`README.uk.md`, `README.ja.md`, `README.ko.md`, `README.es.md`, `README.pt-BR.md`, `README.fr.md`): a shorter version of the English README, linked from the top of it.
+- Whiteboards: right-click a shape to see who added it, who last edited it and who reacted to it.
+
+### Changed
+
+- **Review mode covers API-token writes over REST.** In a space set to **Send edits for review**, a token's REST write answers 403, except comments, an empty document from `POST /api/pages`, a page from a template, `make-template`, `POST /api/spaces/:space/sync`, page and space timers and an artifact's saved state. `PUT /api/pages/:id` with Markdown alone still becomes a proposal; with `icon`, `cover` or `order` it is refused. Copying a page into such a space, restoring, purging or emptying its trash, resolving a git conflict, submitting a form and importing from Confluence into it are refused to a token too. The review refusal is given only for a target the token can see. Browser sessions are unchanged.
+- A space's agent mode, git connection, reset to the remote, scan settings and export settings change from a browser session only: `PATCH /api/spaces/:space/agent-settings`, `POST …/connect-git`, `POST …/git/reset-to-remote`, `PATCH …/scan-settings` and `PUT …/export-settings` answer 403 to an API token. `PUT …/asset-mode` still takes a token.
+- The trash through an API token covers only the spaces the token's owner administers, for an instance administrator too. Deleted spaces are listed, restored and purged from a browser session only, and `DELETE /api/trash` with a token must name `?space=` (400 without).
+- Submitting a form with an API token needs the `write` scope.
+- Resolving a git conflict with an API token needs an editor role in the space; an instance administrator's token without one gets 403. Deleting a page through a conflict resolution needs the same rights as an ordinary deletion, so an instance administrator with no role on the page gets 403. Choosing "delete" for a conflicted file that is not an indexed page needs a space administrator (an API token: an administrator membership in the space, not just an instance administrator account); an editor gets 403 and the conflict stays unresolved.
+- A page title is one line. `POST /api/pages`, `POST /api/pages/from-template`, `POST /api/pages/:id/make-template`, `POST /api/spaces/:space/templates` and `POST /api/pages/:id/rename` answer 400 for a title with a line break inside it; elsewhere (MCP, duplicate, the `{{title}}` and `{{author}}` template values) a line break is written as a space.
+
+### Fixed
+
+- The language picker in personal settings and on the login screen wraps onto a second row instead of breaking 日本語 and 한국어 into one letter per line, and no longer runs off narrow screens.
+- Search finds Japanese, Korean and Chinese words inside a sentence: 検索 and ページ in 「日本語のページを検索する」, 위키 in 위키를, Latin words next to Japanese text, and a short word in a title. Text in these scripts is now indexed one character at a time and a query is matched as a run of neighbouring characters. Migration `070_cjk_search.sql` re-indexes the existing pages that contain such text at startup; Latin and Cyrillic search is unchanged.
+- The server answers 400 to deleting a space's home page, and the tree offers neither Delete nor Make template on that page. A space is deleted from the Spaces tab of the administration, by an instance administrator.
+- Deleting a page needs an editor role on every page it takes along: with a subpage the caller cannot edit or cannot see, it answers 403 and nothing moves, for space administrators too. Undoing a page creation follows the same rule.
+- A new space whose name was used by a deleted space gets `<slug>-2` while the trash holds anything of the deleted one, and a space restored as `<slug>-restored` skips such slugs. A deleted space's trash entry is shown to an instance administrator and to the administrators it had. Git tokens stay with their space. Two spaces created at once under one name each get their own directory.
+- Purging a deleted space from the trash (one entry, empty trash or the retention purge) also purges the page entries trashed before the space was deleted, so its name is not reserved forever and a new space of that name gets the plain slug again. An entry whose files cannot be removed is kept.
+- A deletion records the trash entry before moving the files, and puts them back if the move fails. Emptying the trash and the retention purge remove a page's children folder with the page, and keep an entry listed while its files cannot be removed.
+- Review mode over MCP: a space or page the caller cannot see answers "not found", as in direct mode. A database error while resolving the page fails the call.
+- Renaming a form renames its paired table only when the caller is editor on that table; otherwise only the form changes. Undoing a form rename follows the same rule.
+- Confluence import checks the URL and the credential before it creates a space, and saves the credential only once every check has passed.
 - Folio AI: text before and after a tool call no longer runs together.
 - Two headings no longer get the same anchor when one heading's text already ends in a number the duplicate counter would use (`Step`, `Step`, `Step 2` used to give `step`, `step-2`, `step-2`): links to `#step-2` and `[[page#Step 2]]` now reach the heading they name, in the reading view, the outline and the server's link index alike.
+- MCP clients that check a tool's result against its output schema, such as the TypeScript SDK client, no longer reject `read_page`, `resolve_folio_url` and `update_page` on a page with `owner`, `verified` or `review_by`, or the results of `create_template`, `save_page_as_template` and `create_page_from_template` (reported in #49).
+- Link preview pictures of documents and boards draw Korean, Chinese and Japanese text instead of empty boxes. In a document, a bold line with such text stays bold (reported in #50).
 
 ## [0.4.8] - 2026-12-05
 

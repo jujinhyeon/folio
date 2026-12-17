@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AlertTriangle,
@@ -16,7 +16,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { scrollActiveEditorToHeading, scrollActiveEditorToOffset } from '../../editor';
-import { HEADING_ID_PREFIX } from '../../markdown/headings';
+import { outlineDepths, HEADING_ID_PREFIX } from '../../markdown/headings';
 import { localizeNotes, type NoteKind } from '../../markdown/notes';
 import { useOutlineAnalysis } from './useOutlineAnalysis';
 import type { OutlineAnalysis } from './analyzeOutline';
@@ -112,7 +112,11 @@ export interface OutlinePanelProps {
  * (non-persisted) open state for a `min-[1100px]:hidden` floating trigger +
  * full-height overlay drawer, covering exactly that gap — entirely
  * self-contained here rather than threaded up into Header/Shell, since the
- * heading data/scroll wiring already lives in this file alone.
+ * heading data/scroll wiring already lives in this file alone. The chrome
+ * show/hide button is not a second trigger at that width (editor.css hides
+ * it): it only flips the docked panel. The floating button is hidden while
+ * the drawer is open; the drawer already closes from its own button, the
+ * backdrop and Escape, and focus returns to the floating button.
  *
  * The "Notes" section below the heading list (owner ask, round 30ish) is the
  * same idea one level down: markdown/notes.ts's extractNotes() finds every
@@ -148,6 +152,7 @@ const OutlinePanelContent = memo(function OutlinePanelContent({
     if (first && first.level === 1 && title !== undefined && first.text.trim().toLowerCase() === title.trim().toLowerCase()) return allHeadings.slice(1);
     return allHeadings;
   }, [allHeadings, title]);
+  const headingDepths = useMemo(() => outlineDepths(headings), [headings]);
   const notes = useMemo(() => localizeNotes(notePreviews), [notePreviews, i18n.language]);
   const [outlineOpen, setOutlineOpen] = useLocalStorage('folio:outline-open', true);
   // Round 30 tail (owner, 11.09: "now notes open only together with the
@@ -171,6 +176,9 @@ const OutlinePanelContent = memo(function OutlinePanelContent({
   const hasGraph = !!space && !!pageId;
   const [activeSlug, setActiveSlug] = useState<string | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const outlineFabRef = useRef<HTMLButtonElement>(null);
+  const outlineCloseRef = useRef<HTMLButtonElement>(null);
+  const outlineWasOpen = useRef(false);
 
   // `data-note-index` (assigned by noteIds.ts) is this entry's position in
   // the FULL `notes` array, not in whatever filtered subset ends up on
@@ -206,6 +214,20 @@ const OutlinePanelContent = memo(function OutlinePanelContent({
     }
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
+  }, [mobileOpen]);
+
+  // The trigger unmounts while the drawer is open, so focus has to move on
+  // purpose: onto the close button when it opens, back onto the trigger when
+  // it closes. preventScroll keeps a long page from jumping to the button.
+  useEffect(() => {
+    if (mobileOpen) {
+      outlineWasOpen.current = true;
+      outlineCloseRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (!outlineWasOpen.current) return;
+    outlineWasOpen.current = false;
+    outlineFabRef.current?.focus({ preventScroll: true });
   }, [mobileOpen]);
 
   useEffect(() => {
@@ -295,9 +317,11 @@ const OutlinePanelContent = memo(function OutlinePanelContent({
       <PanelSection first={first} trailing={first ? hideButton : undefined} label={t('outline.label')} count={headings.length} open={outlineOpen} onToggle={() => setOutlineOpen((v) => !v)} toggleTitle={outlineOpen ? t('outline.hide') : t('outline.show')}>
         {/* A rail: one hairline on the left, the active heading marked by an accent bar on it. */}
         <ul className="relative flex flex-col gap-px pl-0.5 before:absolute before:top-0.5 before:bottom-0.5 before:left-[5px] before:w-px before:bg-neutral-200 dark:before:bg-neutral-800">
-          {headings.map((h) => {
+          {headings.map((h, i) => {
             const active = activeSlug === h.slug;
-            const deep = h.level >= 3;
+            const depth = headingDepths[i] ?? 0;
+            const deep = depth >= 1;
+            const indent = ['pl-4', 'pl-7', 'pl-10', 'pl-[52px]'][depth];
             return (
               <li key={h.slug}>
                 <button
@@ -308,7 +332,7 @@ const OutlinePanelContent = memo(function OutlinePanelContent({
                   }}
                   title={h.text}
                   aria-current={active ? 'location' : undefined}
-                  className={`relative block w-full rounded-[5px] pr-1.5 text-left leading-[1.35] hover:bg-black/[0.045] dark:hover:bg-white/5 ${variant === 'docked' ? 'py-[3px]' : 'py-1.5'} ${deep ? 'pl-7 text-[12.5px]' : 'pl-4 text-[13px]'} ${
+                  className={`relative block w-full rounded-[5px] pr-1.5 text-left leading-[1.35] hover:bg-black/[0.045] dark:hover:bg-white/5 ${variant === 'docked' ? 'py-[3px]' : 'py-1.5'} ${indent} ${deep ? 'text-[12.5px]' : 'text-[13px]'} ${
                     active
                       ? "font-medium text-neutral-900 before:absolute before:inset-y-1 before:left-0.5 before:w-0.5 before:rounded-sm before:bg-indigo-600 before:content-[''] dark:text-neutral-100 dark:before:bg-indigo-300"
                       : deep
@@ -388,7 +412,7 @@ const OutlinePanelContent = memo(function OutlinePanelContent({
                 className="h-6 max-w-28 appearance-none rounded-md border-0 bg-neutral-100 px-2 pr-6 text-[12px] text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
               >
                 {assigneeOptions.map((option) => (
-                  <option key={option} value={option} className="text-neutral-900">
+                  <option key={option} value={option}>
                     {option === 'all' ? t('todos.all') : option === NO_ASSIGNEE ? t('todos.none') : option}
                   </option>
                 ))}
@@ -474,18 +498,25 @@ const OutlinePanelContent = memo(function OutlinePanelContent({
     <>
       {dockedPanel}
 
-      {/* <1100px only: floating trigger, independent of the ≥1100px `open`
-          state above (see this file's own docblock — Round 22 prod-QA fix). */}
-      <button
-        type="button"
-        onClick={() => setMobileOpen(true)}
-        aria-label={t('outline.show')}
-        title={t('outline.show')}
-        data-outline-fab=""
-        className="fixed right-4 bottom-4 z-40 flex h-11 w-11 items-center justify-center rounded-full bg-white text-neutral-600 shadow-lg ring-1 ring-neutral-200 min-[1100px]:hidden dark:bg-neutral-900 dark:text-neutral-300 dark:ring-neutral-700"
-      >
-        <ListTree size={18} />
-      </button>
+      {/* <1100px only: the one way in. Not rendered while the drawer is open —
+          the drawer covers this corner anyway, and a second control there only
+          repeats Close. Independent of the ≥1100px docked panel (see this
+          file's own docblock — Round 22 prod-QA fix). */}
+      {!mobileOpen && (
+        <button
+          ref={outlineFabRef}
+          type="button"
+          onClick={() => setMobileOpen(true)}
+          aria-expanded={false}
+          aria-haspopup="dialog"
+          aria-label={t('outline.show')}
+          title={t('outline.show')}
+          data-outline-fab=""
+          className="fixed right-4 bottom-4 z-40 flex h-11 w-11 items-center justify-center rounded-full bg-white text-neutral-600 shadow-lg ring-1 ring-neutral-200 min-[1100px]:hidden dark:bg-neutral-900 dark:text-neutral-300 dark:ring-neutral-700"
+        >
+          <ListTree size={18} />
+        </button>
+      )}
 
       {mobileOpen && (
         <div className="fixed inset-0 z-50 min-[1100px]:hidden" role="dialog" aria-modal="true" aria-label={t('outline.label')}>
@@ -497,6 +528,7 @@ const OutlinePanelContent = memo(function OutlinePanelContent({
             <div className="flex shrink-0 items-center justify-between border-b border-neutral-200 p-3 dark:border-neutral-800">
               <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">{t('outline.label')}</span>
               <button
+                ref={outlineCloseRef}
                 type="button"
                 onClick={() => setMobileOpen(false)}
                 aria-label={t('ui.close')}

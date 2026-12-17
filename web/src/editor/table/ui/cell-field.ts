@@ -18,6 +18,7 @@ import {
   type InlineNode,
 } from '../model/gfm-table';
 import { serializeStatus } from '@shared/status';
+import { wrapFlush } from '@shared/flushMarkers';
 import { renderCell, type CellImages } from './inline';
 import { CELL_IMAGE_EVENT, type CellImageDetail } from './cell-image';
 
@@ -122,7 +123,7 @@ function displayOffsetIn(host: HTMLElement, node: Node, offset: number): number 
 }
 
 /** Markdown produced by the semantic inline DOM used inside an edited cell. */
-function inlineSource(node: Node): string {
+export function inlineSource(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? '';
   if (!(node instanceof HTMLElement)) return '';
   if (node.dataset.imageSource !== undefined) return node.dataset.imageSource;
@@ -147,15 +148,15 @@ function inlineSource(node: Node): string {
   switch (node.tagName) {
     case 'STRONG':
     case 'B':
-      return `**${inner}**`;
+      return wrapFlush('**', inner);
     case 'EM':
     case 'I':
-      return `*${inner}*`;
+      return wrapFlush('*', inner);
     case 'DEL':
     case 'S':
-      return `~~${inner}~~`;
+      return wrapFlush('~~', inner);
     case 'CODE':
-      return `\`${inner}\``;
+      return wrapFlush('`', inner);
     case 'INS':
     case 'U':
       // Written as `++…++` (format.ts) — a legacy `<ins>` cell comes out in

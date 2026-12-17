@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as authStore from './auth/store.js';
 import * as session from './auth/session.js';
 import { query } from './db/pool.js';
-import { deleteTestSpace, setUpTestSchema } from './db/testSchema.js';
+import { allowDelete, deleteTestSpace, setUpTestSchema } from './db/testSchema.js';
 import { registerMcpRoutes } from './mcpRoutes.js';
 import { signUploadToken } from './mcpUploadToken.js';
 import { REQUEST_UPLOAD_TOOL } from './mcpUploads.js';
@@ -172,7 +172,7 @@ describe('PUT /mcp/uploads/*', () => {
       const hiddenUrl = signedPath({ uid: editor.id, tid: editorPat.id, page: hidden, name: 'a.txt', data });
       const missingUrl = signedPath({ uid: editor.id, tid: editorPat.id, page: missing, name: 'a.txt', data });
       await pageAccess.setAccess(owner, await storage.requireEntry(hidden), 'restricted', []);
-      await storage.deletePage(missing, owner.id);
+      await storage.deletePage(missing, owner.id, allowDelete);
       const answers = [];
       for (const url of [hiddenUrl, missingUrl]) {
         const res = await put(url, data, { ...bearer(editorPat.token), ...octet });
@@ -249,7 +249,7 @@ describe('PUT /mcp/uploads/*', () => {
     const page = await newPage(directSpace);
     const data = unique('deleted');
     const url = await issueWithTool(editorPat.token, page, 'gone.txt', data);
-    await storage.deletePage(page, owner.id);
+    await storage.deletePage(page, owner.id, allowDelete);
     const res = await put(url, data, { ...bearer(editorPat.token), ...octet });
     expect(res.statusCode).toBe(404);
     expect(res.json()).toEqual(PAGE_NOT_FOUND);

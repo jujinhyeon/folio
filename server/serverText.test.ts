@@ -28,7 +28,7 @@ describe('serverText', () => {
   });
 
   it('uses the Korean instance default when nothing matches', () => {
-    expect(resolveTextLanguage(undefined, 'de-DE,fr;q=0.8')).toBe('ko');
+    expect(resolveTextLanguage(undefined, 'de-DE,it;q=0.8')).toBe('ko');
     expect(resolveTextLanguage(null, null)).toBe('ko');
   });
 

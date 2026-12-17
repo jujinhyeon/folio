@@ -3,6 +3,7 @@ import { lazy, Suspense, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { officeFormat, type PageDoc, type PublicSiteInfo } from '@shared/contracts';
 import { Markdown } from '../../markdown';
+import { ReadingWithToc } from '../outline/ReadingToc';
 import type { MarkdownPublicSite } from '../../markdown';
 import { api } from '../api';
 import { PublicPost } from './PublicPost';
@@ -148,7 +149,7 @@ export function PublicPageBody({ site, page }: PublicPageBodyProps) {
       {page.cover && <img src={attachmentUrl(page.cover, { space: page.space, pageId: page.id, publicSite: site, origin: globalThis.location?.origin })} alt="" className="h-40 w-full object-cover sm:h-52" />}
       {page.publicPost || page.publicSeries
         ? <PublicPost key={page.id} post={page.publicPost} series={page.publicSeries} pageId={page.id} pageUrl={markdownSite.pageUrl} lang={site.lang}>{body}</PublicPost>
-        : body}
+        : <ReadingWithToc markdown={page.markdown ?? ''} title={page.title}>{body}</ReadingWithToc>}
     </>
   );
 }

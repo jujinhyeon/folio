@@ -31,7 +31,7 @@ import {
 import { createUser, setMembership } from './auth/store.js';
 import { restoreTrashItem } from './trash/service.js';
 import { updatePageProperties } from './properties.js';
-import { deleteTestSpace, setUpTestSchema } from './db/testSchema.js';
+import { allowDelete, deleteTestSpace, setUpTestSchema } from './db/testSchema.js';
 
 const space = 'journal';
 const date = '2020-02-29T09:00:00+09:00';
@@ -332,9 +332,9 @@ describe('blog publication policy', () => {
       await scanSpace(site);
       await movePage(old, 'archive');
       expect((await getEntry(old))?.relPath).toBe('archive/article.md');
-      await deletePage(old, owner.id);
+      await deletePage(old, owner.id, allowDelete);
       const trash = await queryOne<{ id: string }>('SELECT id FROM trash_items WHERE space_slug=$1 AND page_id=$2', [site, old]);
-      await restoreTrashItem(owner, trash!.id);
+      await restoreTrashItem(owner, trash!.id, false);
       expect((await publicPostSlugs(site))[old]).toBe('article');
       await movePage(old, '');
       await fs.unlink(path.join(root, 'article.md'));

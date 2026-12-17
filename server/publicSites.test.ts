@@ -32,7 +32,7 @@ import type { GraphResponse, PublicPagePayload, PublicSiteInfo, SearchHit, TreeN
 import * as authStore from './auth/store.js';
 import * as session from './auth/session.js';
 import * as collab from './collab.js';
-import { setUpTestSchema, deleteTestSpace } from './db/testSchema.js';
+import { allowDelete, setUpTestSchema, deleteTestSpace } from './db/testSchema.js';
 import { queryOne } from './db/pool.js';
 import { HttpError } from './errors.js';
 import { registerFileRoutes } from './fileAccess.js';
@@ -337,8 +337,8 @@ describe('public sites (real PG)', () => {
       expect(graph.edges.some((e) => e.source === linker.id && e.target === guide.id && e.kind !== 'tree')).toBe(true);
       expect(graph.edges.every((e) => ids.has(e.source) && ids.has(e.target))).toBe(true);
     } finally {
-      await storage.deletePage(linker.id);
-      await storage.deletePage(elsewhere.id);
+      await storage.deletePage(linker.id, null, allowDelete);
+      await storage.deletePage(elsewhere.id, null, allowDelete);
     }
     for (const closed of [priv, inst]) expect((await get(`/api/public/spaces/${closed}/graph`)).statusCode, closed).toBe(404);
   });
@@ -640,7 +640,7 @@ describe('public sites (real PG)', () => {
     // another space claims the custom domain while this one sits in the trash
     await updatePublicSettings(spaceAdmin, other, { subdomain: null, domain: 'trashed.customer.org', allowDownload: false, allowAssistant: false }, origin);
 
-    await restoreTrashItem(instanceAdmin, row!.id);
+    await restoreTrashItem(instanceAdmin, row!.id, false);
     const restored = await getSpacePublicSettings(slug);
     expect(restored?.visibility).toBe('public');
     expect(restored?.settings).toEqual({ ...settings, domain: null });

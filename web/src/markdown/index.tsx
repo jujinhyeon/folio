@@ -290,6 +290,35 @@ export function Markdown({ markdown, live = false, space, pagePath, pageId, shar
   const rendered = useMemo(() => renderer.render(markdown, isMdxPagePath(pagePath), renderOptions), [renderer, markdown, pagePath, renderOptions]);
 
   useEffect(() => {
+    const root = containerRef.current;
+    if (!publicSite || !root) return;
+    let cancelled = false;
+    const anchors = Array.from(root.querySelectorAll<HTMLAnchorElement>('a[data-folio-link]:not([data-folio-file])'));
+    const byPath = new Map<string, HTMLAnchorElement[]>();
+    for (const anchor of anchors) {
+      if (anchor.closest('.folio-markdown') !== root) continue;
+      const path = anchor.getAttribute('data-folio-link') ?? '';
+      if (!path) continue;
+      byPath.set(path, [...(byPath.get(path) ?? []), anchor]);
+    }
+    for (const [path, list] of byPath) {
+      void publicSite.resolvePath(path).then(
+        (id) => {
+          if (cancelled) return;
+          for (const anchor of list) {
+            const hash = anchor.getAttribute('href')?.match(/#.*$/)?.[0] ?? '';
+            anchor.setAttribute('href', publicSite.pageUrl(id) + hash);
+          }
+        },
+        () => undefined,
+      );
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [rendered, publicSite]);
+
+  useEffect(() => {
     if (containerRef.current) return attachGlossaryTooltips(containerRef.current);
   }, [rendered]);
 

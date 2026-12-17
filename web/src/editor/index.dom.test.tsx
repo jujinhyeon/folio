@@ -69,16 +69,17 @@ afterEach(() => {
   collab.session = null;
 });
 
-function mount(
-  props: { readOnly?: boolean; chromeStart?: boolean; title?: string; lightFootprint?: boolean; slots?: boolean; url?: string } = {},
-): HTMLElement {
-  const container = document.createElement('div');
-  document.body.append(container);
-  const root = createRoot(container);
-  mounted.push({ root, container });
-  // PageEditor reads useQueryClient() for paste-chooser.ts's "create a child
-  // page" service — no query actually runs in these chrome-row tests.
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+interface MountProps {
+  readOnly?: boolean;
+  chromeStart?: boolean;
+  url?: string;
+  title?: string;
+  lightFootprint?: boolean;
+  slots?: boolean;
+  pagePath?: string;
+}
+
+function renderEditor(root: Root, queryClient: QueryClient, props: MountProps): void {
   act(() => {
     root.render(
       <MemoryRouter initialEntries={[props.url ?? '/']}>
@@ -86,7 +87,7 @@ function mount(
           <PageEditor
             pageId="PAGE1"
             space="eng"
-            pagePath="a/b.md"
+            pagePath={props.pagePath ?? 'a/b.md'}
             title={props.title}
             lightFootprint={props.lightFootprint}
             collabUrl="ws://localhost/collab"
@@ -98,7 +99,22 @@ function mount(
       </MemoryRouter>,
     );
   });
-  return container;
+}
+
+function mountWithRerender(props: MountProps = {}): { container: HTMLElement; rerender: (next: MountProps) => void } {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  mounted.push({ root, container });
+  // PageEditor reads useQueryClient() for paste-chooser.ts's "create a child
+  // page" service — no query actually runs in these chrome-row tests.
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  renderEditor(root, queryClient, props);
+  return { container, rerender: (next) => renderEditor(root, queryClient, next) };
+}
+
+function mount(props: MountProps = {}): HTMLElement {
+  return mountWithRerender(props).container;
 }
 
 const panelToggle = (container: HTMLElement): HTMLButtonElement | null =>
@@ -226,6 +242,76 @@ describe('PageEditor title repair', () => {
     const container = mount({ title: 'Page', lightFootprint: true });
     expect(container.querySelector('.cm-editor')).not.toBeNull();
     expect(session.ytext.toString()).toBe('Body without a heading.\n');
+  });
+
+  it('waits for a local edit to fill an empty heading', () => {
+    const session = liveSession('# \n\nBody.\n');
+    collab.session = session;
+    const container = mount({ title: 'Page' });
+    expect(session.ytext.toString()).toBe('# \n\nBody.\n');
+    const view = EditorView.findFromDOM(container.querySelector('.cm-content')!)!;
+    act(() => view.dispatch({ changes: { from: 8, insert: '!' }, userEvent: 'input.type' }));
+    expect(session.ytext.toString()).toBe('# Page\n\nBody!.\n');
+  });
+
+  it('never writes the title into a heading that is being retyped: not on a refetch, not when the editor is left', () => {
+    // The owner's report: a page whose title is cleared and retyped got the server's title written back after a few
+    // seconds, in the middle of the typing. A later fill on blur still did it when the person went to another tab and
+    // came back (`# NewOld title`), and in another tab it landed under a collaborator's caret (Chrome check, 14.12.2026).
+    const session = liveSession('# Old title\n\nBody.\n');
+    collab.session = session;
+    const { container, rerender } = mountWithRerender({ title: 'Old title' });
+
+    act(() => container.querySelector<HTMLElement>('.cm-content')!.focus());
+    act(() => session.ytext.delete(2, 'Old title'.length)); // the person erases the title to type another
+    expect(session.ytext.toString()).toBe('# \n\nBody.\n');
+
+    rerender({ title: 'Server title' });
+    expect(session.ytext.toString()).toBe('# \n\nBody.\n');
+
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    act(() => outside.focus());
+    rerender({ title: 'old-title' }); // and a refetch while the editor is not focused
+    outside.remove();
+    expect(session.ytext.toString()).toBe('# \n\nBody.\n');
+
+    session.undoManager.stopCapturing(); // typing the new title later is a step of its own
+    act(() => session.ytext.insert(2, 'New'));
+    expect(session.ytext.toString()).toBe('# New\n\nBody.\n');
+    // Undo goes back through the person's own steps only; nothing was written in between to tangle with.
+    act(() => session.undoManager.undo());
+    expect(session.ytext.toString()).toBe('# \n\nBody.\n');
+    act(() => session.undoManager.undo());
+    expect(session.ytext.toString()).toBe('# Old title\n\nBody.\n');
+  });
+
+  it('leaves remote changes intact on refetch and undo', () => {
+    const session = liveSession('# T\n\nBody');
+    collab.session = session;
+    const { rerender } = mountWithRerender({ title: 'T' });
+    act(() => session.ytext.insert(9, '!')); // the person's own edit, on the undo stack
+    // Someone else's tool rewrites the page without its heading.
+    act(() => session.doc.transact(() => session.ytext.delete(0, 5), 'remote'));
+    expect(session.ytext.toString()).toBe('Body!');
+
+    rerender({ title: 'T2' });
+    expect(session.ytext.toString()).toBe('Body!');
+
+    act(() => session.undoManager.undo());
+    expect(session.ytext.toString()).toBe('Body');
+  });
+
+  it('keeps the same editor when the page path changes under it (a title auto-renames the file)', () => {
+    const session = liveSession('# Title\n\nBody.\n');
+    collab.session = session;
+    const { container, rerender } = mountWithRerender({ title: 'Title', pagePath: 'new-page.md' });
+    const editor = container.querySelector('.cm-editor');
+    expect(editor).not.toBeNull();
+
+    rerender({ title: 'Title', pagePath: 'title.md' });
+
+    expect(container.querySelector('.cm-editor')).toBe(editor);
   });
 });
 

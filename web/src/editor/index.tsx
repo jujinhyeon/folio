@@ -352,7 +352,6 @@ export function PageEditor({
 function makeTitleSlotHost(): HTMLElement {
   const host = document.createElement('div');
   host.className = 'folio-title-slot';
-  host.dataset.tour = 'properties'; // the «what's new» tour points here (onboarding/whatsNewSteps.ts)
   return host;
 }
 
@@ -501,6 +500,7 @@ function CodeMirrorHost({ session, synced, space, pagePath, pageId, title, canRe
     legacyTitle.current = canRepairTitle ? title : undefined;
   }, [canRepairTitle, title]);
 
+  const servicesCompartment = useMemo(() => new Compartment(), []);
 
   useEffect(() => {
     const parent = hostRef.current;
@@ -544,7 +544,7 @@ function CodeMirrorHost({ session, synced, space, pagePath, pageId, title, canRe
           selectTitleOnDoubleClick(),
           underTitle ? pageSlot(underTitle, 'under-title') : [],
           footer ? pageSlot(footer, 'footer') : [],
-          editorServicesFacet.of(services),
+          servicesCompartment.of(editorServicesFacet.of(services)),
           previewCompartment.of(livePreviewConfig(true, { space, pagePath, pageId, shareToken, shareAsGuest, mountMarkdown, navigate, wikilinks: WIKILINKS_PENDING, offerWikilink: setMissingName })),
           emojiCompartment.of(emojiFavouritesFacet.of(emojiFavourites)),
           commentHighlights,
@@ -567,7 +567,7 @@ function CodeMirrorHost({ session, synced, space, pagePath, pageId, title, canRe
       clearMountedEditorView(view);
       view.destroy();
     };
-  }, [session, services, previewCompartment, emojiCompartment, guardTitle, underTitle, footer]);
+  }, [session, servicesCompartment, previewCompartment, emojiCompartment, guardTitle, underTitle, footer]);
 
   // After the view effect above: a fresh view is given its comment ranges once it exists.
   useCommentsInView(viewRef, session, comments);
@@ -605,6 +605,12 @@ function CodeMirrorHost({ session, synced, space, pagePath, pageId, title, canRe
       effects: emojiCompartment.reconfigure(emojiFavouritesFacet.of(emojiFavourites)),
     });
   }, [emojiFavourites, emojiCompartment]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: servicesCompartment.reconfigure(editorServicesFacet.of(services)),
+    });
+  }, [services, servicesCompartment]);
 
   // Images the index resolved by name (`![](x.png)` -> `Attachments/x.png`): the page's typed links, asked once per page
   // (a share link asks its own route).

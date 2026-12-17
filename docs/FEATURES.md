@@ -175,7 +175,8 @@ accepts it in the **On review** list, which shows line-by-line differences. A
 proposal whose page has changed since is marked and can be accepted only after
 the differences against the current text are shown. Only Markdown pages are
 covered; while the mode is on, agent tools for boards, tables, forms, bases,
-properties, tags and artifacts are refused. Comments from agents are posted at
+properties, tags and artifacts are refused, and so are other REST writes with
+an API token (see [MCP.md](MCP.md) for the exceptions). Comments from agents are posted at
 once, people editing in the browser do not go through the queue, and `git push`
 is not intercepted.
 
@@ -486,6 +487,13 @@ Data tables, forms, file uploads and templates need a connection.
 - Edits are written to disk immediately, and **the commit is made after about
   90 seconds of quiet** in the space. Right after saving, the history may
   still be empty.
+- **"Replace access token"** (space menu, space administrators, browser
+  session only): a new https token for a space that already has an https
+  repository, for an expired token or a space restored as `<slug>-restored`.
+  Before saving it, Folio checks that the token can push to the repository
+  (a dry-run push that writes nothing) and keeps the current token if the
+  push is refused or the repository cannot be reached. `PUT /api/spaces/:space/git/token` with an empty token removes it;
+  an SSH repository takes no token (400).
 - The synchronization state is visible in the interface: local, clean,
   syncing, ahead, behind, conflict, error — with the number of commits and who
   synchronized last.
@@ -1008,8 +1016,11 @@ A small counterpart of Google Forms that writes answers into a data table. A
 form and a table are linked one to one: a form field is a table column.
 
 A form can be made public, so that people answer without an account. That
-needs **both** the "public" flag **and** a valid share link to the form.
-Anonymous answers are rate-limited.
+needs **both** the "public" flag **and** a valid share link to the form. The
+form's share dialog has an **Accept answers without signing in** switch for
+the flag (creating the first link on a closed form turns it on); a guest who
+opens a form that takes no anonymous answers sees a notice and a disabled
+Submit up front. Anonymous answers are rate-limited.
 
 **A reload does not cost you the work.** While you edit a form's definition, every
 change is also kept as a draft in this browser (about half a second after you stop
@@ -1224,12 +1235,14 @@ See [INSTALL](INSTALL.md).
   settings, see section 7). If an export had to be cut by size, the response
   headers say so.
 - **Trash** with restore. Deleting a page that has children takes them along,
-  and restoring brings them back.
+  and restoring brings them back. It needs edit rights on every page it takes
+  along. The space's home page cannot be deleted; an instance administrator
+  deletes a whole space from the administration.
 - **Notifications** about access requests, delivered instantly. The bell also
   reports an @mention in a comment and a reply in a thread you took part in
   (only to people who can see the page; an agent's comment through MCP counts),
   and an overdue page review (see below). There is no email.
-- **Interface languages**: Korean, English and Ukrainian. Saved language preferences take priority, followed by supported browser languages. Korean is the fallback. Dates follow the interface language; timestamps use the viewer's time zone.
+- **Interface languages**: Korean, English, Ukrainian, Japanese, Spanish, Brazilian Portuguese and French. Saved language preferences take priority, followed by supported browser languages. Korean is the fallback. Dates follow the interface language; timestamps use the viewer's time zone.
 - **Theme**: light, dark, system.
 - **Mobile**: responsive layout, a separate mobile mode for tables. There is
   no separate app.

@@ -90,6 +90,9 @@ export interface SearchWindow {
 
 const escapeLike = (s: string): string => s.replace(/[\\%_]/g, '\\$&');
 
+const CJK_CHAR = /[\u1100-\u11FF\u3040-\u30FF\u3130-\u318F\u31F0-\u31FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF66-\uFF9F]/;
+export const hasCjk = (s: string): boolean => CJK_CHAR.test(s);
+
 const HEADLINE_OPTIONS = `'MaxWords=30, MinWords=10, ShortWord=3, HighlightAll=false'`;
 
 interface BuiltSearch {
@@ -142,18 +145,17 @@ const isCased = (text: string): boolean => text.toLowerCase() !== text.toUpperCa
 
 const columnSql = (column: 'title' | 'plain_text', cased: boolean): string => (cased ? `lower(coalesce(p.${column}, ''))` : `coalesce(p.${column}, '')`);
 
-/**
- * A word looked for as a substring of the title and the text. No index serves this: PostgreSQL reads the text of every
- * candidate page, and pg_trgm would not help with the usual two-character Korean word. The rank uses ts_rank_cd's
- * default weights (title 1, text 0.4). The logarithm of the count limits what the length of a page adds.
- */
 function insideRun(run: string, params: unknown[]): InsideTerm {
   const cased = isCased(run);
   const needle = `${sqlParam(params, cased ? run.toLowerCase() : run)}::text`;
   const title = columnSql('title', cased);
   const text = columnSql('plain_text', cased);
+  const contains = `strpos(${text}, ${needle}) > 0`;
+  const bodyMatch = [...run].every(hasCjk)
+    ? `((p.tsv @@ plainto_tsquery('simple', unaccent(folio_cjk_split(${needle}))) OR length(p.plain_text) >= 16000) AND ${contains})`
+    : contains;
   return {
-    matches: `(strpos(${title}, ${needle}) > 0 OR strpos(${text}, ${needle}) > 0)`,
+    matches: `(strpos(${title}, ${needle}) > 0 OR ${bodyMatch})`,
     rank: `(strpos(${title}, ${needle}) > 0)::int + 0.4 * ln(1 + (length(${text}) - length(replace(${text}, ${needle}, '')))::float8 / length(${needle}))`,
     position: `NULLIF(strpos(${text}, ${needle}), 0)`,
   };
@@ -224,6 +226,10 @@ function propCondition(prop: { key: string; value?: string }, params: unknown[])
 function buildSearch(ast: SearchQueryAst, params: unknown[], publicReader: boolean): BuiltSearch {
   const conditions: string[] = [];
 
+  const standalone = (word: string) => hasCjk(word) && [...word].length === 1;
+  const standaloneMatch = (word: string) =>
+    `(to_tsvector('simple', unaccent(p.title)) || to_tsvector('simple', unaccent(coalesce(p.plain_text, '')))) @@ plainto_tsquery('simple', unaccent(${sqlParam(params, word)}))`;
+  for (const word of [...ast.words, ...ast.phrases].filter(standalone)) conditions.push(standaloneMatch(word));
   const wordsParam = ast.words.length > 0 ? sqlParam(params, ast.words.join(' ')) : null;
   const positive = allOf(wordsTsquery(ast.words, params), phrasesTsquery(ast.phrases, params));
 
@@ -242,7 +248,8 @@ function buildSearch(ast: SearchQueryAst, params: unknown[], publicReader: boole
 
   for (const e of ast.excluded) {
     const isPhrase = /\s/.test(e);
-    if (isFoundInside(e)) conditions.push(`NOT ${(isPhrase ? insidePhrase : insideWord)(e, params).matches}`);
+    if (standalone(e)) conditions.push(`NOT (${standaloneMatch(e)})`);
+    else if (isFoundInside(e)) conditions.push(`NOT ${(isPhrase ? insidePhrase : insideWord)(e, params).matches}`);
     else conditions.push(`NOT coalesce(p.tsv @@ ${(isPhrase ? phrasesTsquery : wordsTsquery)([e], params)}, false)`);
   }
 
@@ -276,12 +283,11 @@ function buildSearch(ast: SearchQueryAst, params: unknown[], publicReader: boole
     wordsParam && `similarity(p.title, ${wordsParam})`,
   ].filter(Boolean).join(' + ');
 
-  // ts_headline finds whole words only. Where the text ('b' in tsv) does not hold the query as whole words, show the text around an inside match.
   const headline = `ts_headline('simple', coalesce(NULLIF(p.plain_text, ''), p.title), ${positive ?? `''::tsquery`}, ${HEADLINE_OPTIONS})`;
   const at = `coalesce(${inside.map((t) => t.position).join(', ')})`;
   return {
     conditions,
-    snippet: inside.length > 0 ? `CASE WHEN coalesce(ts_filter(p.tsv, '{b}') @@ ${positive}, false) OR ${at} IS NULL THEN ${headline} ELSE ${excerptSql(at)} END` : headline,
+    snippet: inside.length > 0 ? `CASE WHEN ${at} IS NULL THEN ${headline} ELSE ${excerptSql(at)} END` : headline,
     orderBy: positive ? `(${rank}) DESC, p.title, p.id` : 'p.updated_at DESC, p.title, p.id',
   };
 }

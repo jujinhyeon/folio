@@ -449,8 +449,10 @@ export async function checkPageRole(actor: McpActor, id: string, min: SpaceRole)
   let entry: PageIndexEntry;
   try {
     entry = await storage.requireEntry(id);
-  } catch {
-    return { error: 'page not found' };
+  } catch (err) {
+    // Only a missing page or a non-page id (400, `dir:` nodes) is "not found": a database error must fail the call, or the review guard would let it through.
+    if (err instanceof HttpError && (err.status === 404 || err.status === 400)) return { error: 'page not found' };
+    throw err;
   }
   const publicSpace = publicSpaceOf(actor);
   if (publicSpace !== undefined) {
@@ -593,7 +595,7 @@ export function buildFolioMcpServer(actor: McpActor, options: { origin?: string;
     toolResult(options.era === 'modern' ? structured : value, structured);
   const hasWriteScope = actor.scopes.includes('write');
   // Agent write mode (migration 062): in a review space the writes without a review path refuse; see mcpReviewGuard.ts.
-  if (hasWriteScope) guardReviewMode(server);
+  if (hasWriteScope) guardReviewMode(server, { space: (s) => checkSpaceRole(actor, s, 'viewer'), page: (id) => checkPageRole(actor, id, 'viewer') });
   /** PUBLIC_URL when set, else the request's own origin; '' (relative links) only when neither is known. */
   const pageUrl = (space: string, id: string): string => `${publicUrlOrOrigin(options.origin ?? '')}/s/${encodeURIComponent(space)}/p/${encodeURIComponent(id)}`;
 
@@ -683,7 +685,7 @@ export function buildFolioMcpServer(actor: McpActor, options: { origin?: string;
       }
       if (entry.kind === 'form') {
         // A form's definition (settings and fields, each field a column of the paired table) and the etag update_form takes.
-        const { form, etag } = await readFormDefinition(entry);
+        const { form, etag } = await readFormDefinition(entry, actor.user);
         return structuredResult({ ...storage.toPageMeta(entry), form, etag, note: 'this page is a form: change it with update_form; its answers are rows of the paired table (form.table.id) — read them with folio_table_query' });
       }
       if (entry.kind === 'table') {
@@ -1974,8 +1976,8 @@ export function buildFolioMcpServer(actor: McpActor, options: { origin?: string;
       gitSync.noteActivity(space);
       await recordPageChange(actor.user.id, 'page.create', result.meta.id, space, undefined, snapshotPageChange(await storage.requireEntry(result.meta.id)));
       recordAudit(actor.user.id, 'page.created', result.meta.id, { source: 'mcp', tool: 'create_form', kind: 'form', table: result.tableId });
-      const { form } = await readFormDefinition(await storage.requireEntry(result.meta.id));
-      return structuredResult({ ...result.meta, form, etag: result.etag, tableId: result.tableId, columnsAdded: result.columnsAdded });
+      const { form } = await readFormDefinition(await storage.requireEntry(result.meta.id), actor.user);
+      return structuredResult({ ...result.meta, form, etag: result.etag, tableId: form.table.id === null ? null : result.tableId, columnsAdded: result.columnsAdded });
     },
   );
 
@@ -2023,8 +2025,8 @@ export function buildFolioMcpServer(actor: McpActor, options: { origin?: string;
       }
       gitSync.noteActivity(entry.space);
       recordAudit(actor.user.id, 'page.updated', id, { source: 'mcp', tool: 'update_form', columnsAdded: result.columnsAdded.length });
-      const { form } = await readFormDefinition(await storage.requireEntry(id));
-      return structuredResult({ ...result.meta, form, etag: result.etag, tableId: result.tableId, columnsAdded: result.columnsAdded });
+      const { form } = await readFormDefinition(await storage.requireEntry(id), actor.user);
+      return structuredResult({ ...result.meta, form, etag: result.etag, tableId: form.table.id === null ? null : result.tableId, columnsAdded: result.columnsAdded });
     },
   );
 

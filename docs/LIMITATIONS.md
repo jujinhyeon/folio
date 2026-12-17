@@ -94,13 +94,13 @@ what is not there.
    does see them, so after such a move they show up among the space's
    unresolved links.
 6. **Search has no stemming** — a compromise for several languages at once:
-   different forms of a word are different words. Korean, Chinese and Japanese
-   words of two or more characters are looked for as plain text instead, so
-   they are also found where they are only part of another word. No index
-   serves that: the time grows with the amount of text and the number of words
-   (one word takes about 0.1–0.2 s for 2,400 pages with 10 million characters
-   on one CPU core). A word in another script is not found where a Korean
-   particle follows it without a space.
+   different forms of a word are different words. Japanese, Korean and Chinese
+   are the exception to "word": their text is indexed one character at a time
+   and a query of two or more characters can match inside a word, so 検索
+   finds 「日本語のページを検索する」 and 위키 finds 위키를. This is substring
+   matching, not word segmentation: there is no stemming or reading-based
+   match (half-width and full-width kana, or kana and kanji, are different
+   characters). A single character must match a whole word.
 7. **Whiteboard reactions live in the board's live state, not in its file.**
    They are saved in the database with the board's real-time snapshot, not in
    the `.excalidraw.svg` file, so they are not in Git history and do not
@@ -164,7 +164,9 @@ what is not there.
     interface only.
 12a. **Review mode covers Markdown pages only.** While a space is set to
     **Send edits for review**, the agent tools for boards, tables, forms, bases,
-    properties, tags and artifacts are refused, `git push` is not intercepted,
+    properties, tags and artifacts are refused, as are other REST writes with
+    an API token (exceptions in [MCP.md](MCP.md)); `git push` is not
+    intercepted,
     and people editing in the browser do not go through the queue.
 12b. **Notifications are in the bell only.** There is no email, and no
     notification for a person who cannot see the page.
@@ -252,11 +254,6 @@ Link previews in Slack and Microsoft Teams ([setup](CHAT-PREVIEWS.md)).
 24. **Connecting needs the desktop or web client** of Teams (Teams mobile
     unfurls only links that need no sign-in), and an `https` `PUBLIC_URL`
     reachable from the internet. Cards are in English.
-
-## Known defects
-
-25. **Emptying the trash** may leave a folder with nested pages inside the
-    service trash folder.
 
 ## Graph view
 

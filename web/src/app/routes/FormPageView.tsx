@@ -30,6 +30,15 @@ export interface FormPageViewProps {
   submitDisabled?: boolean;
 }
 
+/** The anonymous-submit refusals the user gets in their own language (FormRenderer maps the code; the server text is English). */
+function submitErrorCode(err: ApiError): FormSubmitOutcome['code'] {
+  if (err.status === 429) return 'rateLimited';
+  if (err.status !== 403) return undefined;
+  if (/anonymous submissions/i.test(err.message)) return 'anonymousClosed';
+  if (/share token/i.test(err.message)) return 'shareTokenInvalid';
+  return undefined;
+}
+
 /**
  * Round FORMS — the form's own page (`kind: 'form'`). Deliberately does its
  * OWN parsing of `markdown` (shared/forms/codec.ts, the exact module the
@@ -74,7 +83,8 @@ export function FormPageView({ pageId, space, markdown, choices, canEdit, shareT
   // Whose answers these are: a share-link guest (the token), a signed-in user,
   // or nobody in particular. A public site's anonymous reader can't send the
   // form at all, so there is nothing worth keeping for them.
-  const readOnly = submitDisabled || (shareToken !== undefined && !form.public);
+  const guestClosed = shareToken !== undefined && !form.public;
+  const readOnly = submitDisabled || guestClosed;
   const answersKey = readOnly ? undefined : answersDraftKey(pageId, shareToken ? `t:${shareToken}` : userId ? `u:${userId}` : 'anon');
 
   async function handleSubmit(values: Record<string, unknown>): Promise<FormSubmitOutcome> {
@@ -91,7 +101,7 @@ export function FormPageView({ pageId, space, markdown, choices, canEdit, shareT
     } catch (err) {
       if (err instanceof ApiError) {
         const fields = (err.body as { fields?: Record<string, string> } | undefined)?.fields;
-        return { ok: false, message: err.message, fieldErrors: fields };
+        return { ok: false, message: err.message, code: submitErrorCode(err), fieldErrors: fields };
       }
       return { ok: false };
     }
@@ -112,6 +122,12 @@ export function FormPageView({ pageId, space, markdown, choices, canEdit, shareT
             {t('routes.form.editDefinition')}
           </button>
         </div>
+      )}
+
+      {guestClosed && (
+        <p role="status" className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-200">
+          {t('routes.form.membersOnly')}
+        </p>
       )}
 
       <FormRenderer
