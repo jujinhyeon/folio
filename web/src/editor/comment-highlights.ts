@@ -12,7 +12,8 @@
  * the format toolbar offers the Comment button only when a bridge that may
  * comment is installed.
  */
-import { Compartment, Facet, StateEffect, StateField, type Extension } from '@codemirror/state';
+import { Compartment, Facet, StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
+import { isCommentShortcut } from './comment-shortcut';
 import { Decoration, EditorView, type DecorationSet } from '@codemirror/view';
 
 export interface CommentsBridge {
@@ -85,6 +86,13 @@ const commentsField = StateField.define<CommentsValue>({
   provide: (field) => EditorView.decorations.from(field, (value) => value.decorations),
 });
 
+/** The ranges and the active thread as the view holds them now (the table cells paint theirs from this). */
+export function commentMarksOf(state: EditorState): { marks: readonly CommentMark[]; activeId: string | null } {
+  // An editor without comments (compare columns, public pages, tests) has no such field: no marks.
+  const field = state.field(commentsField, false);
+  return field ? { marks: field.marks, activeId: field.activeId } : { marks: [], activeId: null };
+}
+
 /** Scroll to a thread's highlight and flash it for a moment. False when the thread has no range here. */
 export function scrollToComment(view: EditorView, id: string): boolean {
   const mark = view.state.field(commentsField).marks.find((m) => m.id === id);
@@ -105,10 +113,7 @@ export function commentOnSelection(view: EditorView): boolean {
   return true;
 }
 
-/** ⌘⌥M / Ctrl+Alt+M, read from the physical key: Alt+M types «µ» on a Mac and is dead under AltGr layouts. */
-export function isCommentShortcut(event: KeyboardEvent): boolean {
-  return event.code === 'KeyM' && (event.metaKey || event.ctrlKey) && event.altKey && !event.shiftKey;
-}
+export { isCommentShortcut } from './comment-shortcut';
 
 const handlers = EditorView.domEventHandlers({
   keydown(event, view) {

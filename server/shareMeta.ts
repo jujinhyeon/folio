@@ -23,8 +23,12 @@
  * UNCHANGED original HTML: a broken or hostile share link must never surface
  * an error, a partial rewrite, or a stack trace.
  */
+import { attachmentUrl } from '../shared/attachmentUrls.js';
 import { resolveShareScope } from './export/shareScope.js';
 import * as storage from './storage.js';
+import path from 'node:path';
+import { generatedPreviewUrl } from './linkPreviewImage.js';
+import { previewDescription } from './linkPreviewMarkdown.js';
 
 export interface ShareRouteMatch {
   token: string;
@@ -82,7 +86,26 @@ function replaceTag(html: string, re: RegExp, replacement: string): string {
   return re.test(html) ? html.replace(re, replacement) : html;
 }
 
-function injectShareMeta(html: string, title: string, description: string, url: string): string {
+function shareCover(cover: string | undefined, entry: storage.PageIndexEntry, shareUrl: string, token: string): string | undefined {
+  const value = cover?.trim();
+  if (!value || value.startsWith('//') || value.includes('\\')) return undefined;
+  const origin = new URL(shareUrl).origin;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(value) && !/^https?:\/\//i.test(value)) return undefined;
+  let target: URL;
+  if (value.startsWith('/') || /^https?:\/\//i.test(value)) {
+    if (!URL.canParse(value, origin)) return undefined;
+    target = new URL(value, origin);
+  } else {
+    const relative = path.posix.normalize(path.posix.join(entry.dirPath, value));
+    if (relative.split('/').some((segment) => segment.startsWith('.'))) return undefined;
+    target = new URL(`/files/${encodeURIComponent(entry.space)}/${relative.split('/').map(encodeURIComponent).join('/')}`, origin);
+  }
+  if (target.username || target.password) return undefined;
+  const scoped = attachmentUrl(target.href, { space: entry.space, pageId: entry.id, shareToken: token, origin });
+  return scoped === target.href ? scoped : origin + scoped;
+}
+
+function injectShareMeta(html: string, title: string, description: string, url: string, cover: string | undefined): string {
   const escTitle = escapeHtmlAttr(title);
   const escDescription = escapeHtmlAttr(description);
   const escUrl = escapeHtmlAttr(url);
@@ -112,9 +135,13 @@ function injectShareMeta(html: string, title: string, description: string, url: 
       `<meta name="twitter:description" content="${escDescription}" />`,
     );
   }
-  // A shared page has no preview image of its own, so the instance image stays
-  // as a small thumbnail ("summary") instead of a large banner.
-  out = replaceTag(out, /<meta\s+name="twitter:card"[^>]*\/>/, `<meta name="twitter:card" content="summary" />`);
+  // Keep product artwork on the instance home. A share has its own cover or a text-only card.
+  out = out.replace(/[ \t]*<meta\s+(?:property="og:image(?::[^"]+)?"|name="twitter:image(?::[^"]+)?")[^>]*>\s*\n?/g, '');
+  out = replaceTag(out, /<meta\s+name="twitter:card"[^>]*\/>/, `<meta name="twitter:card" content="${cover ? 'summary_large_image' : 'summary'}" />`);
+  if (cover) {
+    const img = escapeHtmlAttr(cover);
+    out = out.replace('</head>', () => `  <meta property="og:image" content="${img}" />\n    <meta name="twitter:image" content="${img}" />\n  </head>`);
+  }
 
   const ogUrlTag = `<meta property="og:url" content="${escUrl}" />`;
   if (/<meta\s+property="og:url"[^>]*\/>/.test(out)) return out.replace(/<meta\s+property="og:url"[^>]*\/>/, ogUrlTag);
@@ -147,8 +174,12 @@ export async function renderShareIndexHtml(originalHtml: string, pathname: strin
       entry = child;
     }
     const title = entry.title?.trim() || 'Folio';
-    const description = excerptFromMarkdown(entry.body ?? '');
-    return injectShareMeta(originalHtml, title, description, absoluteUrl);
+    const description = entry.kind === 'doc'
+      ? previewDescription(entry.body ?? '', title)
+      : excerptFromMarkdown(entry.body ?? '');
+    const image = shareCover(entry.cover, entry, absoluteUrl, match.token)
+      ?? generatedPreviewUrl(new URL(absoluteUrl).origin, entry, match.token);
+    return injectShareMeta(originalHtml, title, description, absoluteUrl, image);
   } catch {
     return originalHtml;
   }

@@ -10,9 +10,9 @@
  * metadata (https://login.botframework.com/v1/.well-known/openidconfiguration → jwks_uri; cached
  * 12 h, refetched at most every 5 min for an unknown key id), whose `endorsements` include the
  * activity's channelId; issuer https://api.botframework.com; audience = FOLIO_TEAMS_APP_ID;
- * 5 minutes clock skew; its `serviceUrl` claim equal to the activity's serviceUrl. Anything else
- * is a 401/403 before the activity is looked at. Single tenant: an activity from any tenant but
- * FOLIO_TEAMS_TENANT_ID is refused.
+ * 5 minutes clock skew; its `serviceurl` claim equal to the activity's serviceUrl. Anything else
+ * is a 401/403 before the activity is looked at. An identified request must be from
+ * FOLIO_TEAMS_TENANT_ID. Teams may redact the tenant on a zero-install request.
  *
  * Invokes (answered in the HTTP response itself — no outbound call, so the app password is not
  * needed for previews):
@@ -29,6 +29,7 @@
  * built for one person must not be reused for another.
  */
 import { decodeProtectedHeader, importJWK, jwtVerify, type JWK } from 'jose';
+import { getEntry } from '../../storage.js';
 import { buildCardForTarget, classifyFolioUrl, type ChatCardResult } from './card.js';
 import { teamsConfig, type TeamsConfig } from './config.js';
 import { chatFetch } from './http.js';
@@ -38,17 +39,24 @@ import {
   NOACCESS_TEXT,
   NOACCESS_TITLE,
   OPEN_IN_FOLIO,
+  RESTRICTED_NOTE,
   SIGNIN_TEXT,
   breadcrumbLine,
   headingsText,
-  kindLine,
+  metaLine,
   tagsText,
   truncate,
-  updatedText,
 } from './render.js';
 import { signTicket } from './ticket.js';
+import { teamsCardImageUrl } from './teamsCardImage.js';
+import { teamsComposerCommands } from './teamsCommands.js';
+import { mapTeamsUser } from './teamsSso.js';
 
 export const BOT_OPENID_METADATA_URL = 'https://login.botframework.com/v1/.well-known/openidconfiguration';
+/** Who may frame the Teams tab pages (/teams/*): Teams' clients on the web, desktop (webview), GCC and the Microsoft 365 hosts. */
+export const TEAMS_FRAME_ANCESTORS =
+  "frame-ancestors 'self' https://teams.microsoft.com https://*.teams.microsoft.com https://*.teams.microsoft.us https://*.skype.com https://*.cloud.microsoft https://*.office.com https://*.microsoft365.com https://outlook.office.com https://outlook.office365.com";
+
 export const BOT_ISSUER = 'https://api.botframework.com';
 const KEY_CACHE_MS = 12 * 60 * 60 * 1000;
 const KEY_REFETCH_MIN_MS = 5 * 60 * 1000;
@@ -121,7 +129,7 @@ export async function verifyBotFrameworkRequest(authorization: string | undefine
     const { endorsements: _e, ...plainJwk } = jwk;
     const key = await importJWK({ ...plainJwk, alg: 'RS256' }, 'RS256');
     const { payload } = await jwtVerify(token, key, { issuer: BOT_ISSUER, audience: appId, algorithms: ['RS256'], clockTolerance: CLOCK_TOLERANCE_SECONDS });
-    if (typeof activity.serviceUrl !== 'string' || payload.serviceUrl !== activity.serviceUrl) return { ok: false, status: 403, reason: 'serviceUrl mismatch' };
+    if (typeof activity.serviceUrl !== 'string' || payload.serviceurl !== activity.serviceUrl) return { ok: false, status: 403, reason: 'serviceUrl mismatch' };
     return { ok: true };
   } catch {
     return { ok: false, status: 401, reason: 'invalid token' };
@@ -138,6 +146,10 @@ function runs(text: string, style: Record<string, unknown> = {}): Element {
   return { type: 'RichTextBlock', inlines: [{ type: 'TextRun', text, ...style }] };
 }
 
+function tight(el: Element): Element {
+  return { ...el, spacing: 'Small' };
+}
+
 function adaptive(body: Element[], url?: string, actionTitle = OPEN_IN_FOLIO): Element {
   return {
     type: 'AdaptiveCard',
@@ -148,19 +160,22 @@ function adaptive(body: Element[], url?: string, actionTitle = OPEN_IN_FOLIO): E
   };
 }
 
-export function teamsCard(card: ChatCardResult): Element {
+export function teamsCard(card: ChatCardResult, image?: string): Element {
   if (card.status !== 'ok') {
     return adaptive([runs(`🔒 ${NOACCESS_TITLE}`, { weight: 'Bolder', size: 'Medium' }), runs(card.status === 'signin' ? SIGNIN_TEXT : NOACCESS_TEXT, { isSubtle: true })], card.url);
   }
-  const body: Element[] = [runs(truncate(`${card.icon} ${card.title}`, 200), { weight: 'Bolder', size: 'Medium' })];
-  const crumb = breadcrumbLine(card);
-  if (crumb) body.push(runs(truncate(crumb, 300), { isSubtle: true, size: 'Small' }));
-  if (card.excerpt) body.push(runs(card.excerpt));
+  // Compact on purpose: Teams already frames the card with the app name, so the title is normal size and
+  // where / what / when share one subtle line; blocks sit close together.
+  const body: Element[] = [runs(truncate(`${card.icon} ${card.title}`, 200), { weight: 'Bolder' })];
+  const meta = metaLine(card);
+  if (meta) body.push(tight(runs(truncate(meta, 400), { isSubtle: true, size: 'Small' })));
+  if (card.limited) body.push(tight(runs(RESTRICTED_NOTE, { isSubtle: true, size: 'Small' })));
+  if (image) body.push({ type: 'Image', url: image, altText: truncate(card.title, 200), size: 'stretch', spacing: 'Small' });
+  if (card.excerpt) body.push(tight(runs(card.excerpt)));
   const headings = headingsText(card);
-  if (headings) body.push(runs(headings));
-  for (const line of [kindLine(card), tagsText(card), updatedText(card)]) {
-    if (line) body.push(runs(truncate(line, 500), { isSubtle: true, size: 'Small' }));
-  }
+  if (headings) body.push(tight(runs(headings)));
+  const tags = tagsText(card);
+  if (tags) body.push(tight(runs(truncate(tags, 500), { isSubtle: true, size: 'Small' })));
   return adaptive(body, card.url);
 }
 
@@ -174,12 +189,16 @@ function previewCard(card: ChatCardResult): Element {
 
 const NO_CACHE = { actions: [{ type: 'setCachePolicy', value: JSON.stringify({ type: 'no-cache' }) }] };
 
-export function resultResponse(card: ChatCardResult): Record<string, unknown> {
+export function resultResponse(card: ChatCardResult, editorUrl?: string, image?: string): Record<string, unknown> {
+  const content = teamsCard(card, image);
+  if (editorUrl && card.status === 'ok') {
+    content.actions = [{ type: 'Action.OpenUrl', title: 'Open in Teams', url: editorUrl }, ...(content.actions as Element[])];
+  }
   return {
     composeExtension: {
       type: 'result',
       attachmentLayout: 'list',
-      attachments: [{ contentType: ADAPTIVE, content: teamsCard(card), preview: { contentType: ADAPTIVE, content: previewCard(card) } }],
+      attachments: [{ contentType: ADAPTIVE, content, preview: { contentType: ADAPTIVE, content: previewCard(card) } }],
       suggestedActions: NO_CACHE,
     },
   };
@@ -211,11 +230,22 @@ export interface TeamsActivity {
   from?: { id?: string; name?: string; aadObjectId?: string };
   conversation?: { tenantId?: string };
   channelData?: { tenant?: { id?: string } };
-  value?: { url?: unknown; state?: unknown };
+  value?: { url?: unknown; state?: unknown; commandId?: unknown; data?: unknown };
 }
 
 function tenantOf(activity: TeamsActivity): string | undefined {
   return activity.channelData?.tenant?.id ?? activity.conversation?.tenantId;
+}
+
+function allowedLinkTenant(activity: TeamsActivity, tenantId: string): boolean {
+  if (activity.name !== 'composeExtension/anonymousQueryLink' || activity.channelId !== 'msteams') {
+    return tenantOf(activity) === tenantId;
+  }
+  // Teams replaces the tenant ID with "redacted" on zero-install invokes. These invokes
+  // render without a viewer and can never link a Folio account. Reject an explicit foreign
+  // tenant even if the other field is redacted.
+  const ids = [activity.channelData?.tenant?.id, activity.conversation?.tenantId].filter((id) => id != null);
+  return ids.length > 0 && ids.every((id) => typeof id === 'string' && (id === tenantId || id.trim() === 'redacted'));
 }
 
 export interface TeamsReply {
@@ -223,10 +253,49 @@ export interface TeamsReply {
   body: Record<string, unknown>;
 }
 
+function submittedPageId(data: unknown): string | undefined {
+  if (typeof data === 'string' && data.length < 1024) {
+    try { data = JSON.parse(data); } catch { return undefined; }
+  }
+  if (!data || typeof data !== 'object' || !('pageId' in data)) return undefined;
+  return typeof data.pageId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(data.pageId) ? data.pageId : undefined;
+}
+
+async function handleComposerAction(activity: TeamsActivity, base: string, cfg: TeamsConfig): Promise<TeamsReply> {
+  const command = teamsComposerCommands.find(({ id }) => id === activity.value?.commandId);
+  if (!cfg.ssoAppId || !command || activity.channelId !== 'msteams') return { status: 404, body: {} };
+  if (activity.name === 'composeExtension/fetchTask') {
+    const params = new URLSearchParams({ kind: command.kind, app: cfg.appId });
+    if (cfg.catalogAppId) params.set('catalog', cfg.catalogAppId);
+    const url = `${base}/teams/compose?${params}`;
+    return { status: 200, body: { task: { type: 'continue', value: { title: command.title, url, width: 'large', height: 'large' } } } };
+  }
+
+  const pageId = submittedPageId(activity.value?.data);
+  const oid = activity.from?.aadObjectId;
+  if (!pageId || typeof oid !== 'string' || !oid) return { status: 400, body: {} };
+  const user = await mapTeamsUser({ tenantId: cfg.tenantId, oid, name: null });
+  if (!user) return { status: 403, body: {} };
+  const page = await getEntry(pageId);
+  if (!page || page.kind !== command.kind) return { status: 404, body: {} };
+  const url = `${base}/s/${encodeURIComponent(page.space)}/p/${encodeURIComponent(page.id)}`;
+  const target = await classifyFolioUrl(url, base);
+  const card = target && await buildCardForTarget(url, target, user);
+  if (!card || card.status !== 'ok') return { status: 404, body: {} };
+  const tab = `${base}/teams/tab?${new URLSearchParams({ space: page.space, page: page.id })}`;
+  const params = new URLSearchParams({ url: tab, title: 'Folio', height: 'large', width: 'large' });
+  const editorUrl = cfg.catalogAppId ? `https://teams.microsoft.com/l/task/${encodeURIComponent(cfg.catalogAppId)}?${params}` : undefined;
+  const image = card.limited ? undefined : await teamsCardImageUrl(page, user, base);
+  return { status: 200, body: resultResponse(card, editorUrl, image) };
+}
+
 /** The HTTP answer to one already-authenticated activity. */
 export async function handleTeamsActivity(activity: TeamsActivity, base: string, cfg: TeamsConfig = teamsConfig()!): Promise<TeamsReply> {
   if (activity.type !== 'invoke') return { status: 200, body: {} };
-  if (tenantOf(activity) !== cfg.tenantId) return { status: 403, body: { error: 'tenant not allowed' } };
+  if (!allowedLinkTenant(activity, cfg.tenantId)) return { status: 403, body: { error: 'tenant not allowed' } };
+  if (activity.name === 'composeExtension/fetchTask' || activity.name === 'composeExtension/submitAction') {
+    return handleComposerAction(activity, base, cfg);
+  }
   const url = typeof activity.value?.url === 'string' ? activity.value.url : '';
   if (activity.name !== 'composeExtension/queryLink' && activity.name !== 'composeExtension/anonymousQueryLink') return { status: 200, body: {} };
   const target = url ? await classifyFolioUrl(url, base) : undefined;

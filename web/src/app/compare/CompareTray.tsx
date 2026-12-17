@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Columns2, X } from 'lucide-react';
@@ -7,6 +7,10 @@ import { shortSha } from '../history';
 import { useCompare } from './compareContext';
 import { comparePath } from './compareList';
 import '../i18n/register';
+import './compare.css';
+
+/** How long the chip stays enlarged after it first appears, before it shrinks back. */
+export const INTRO_MS = 1200;
 
 /**
  * The floating chip with the compare list: "Compare · N", and a popover over it with the items, "Open" (from two
@@ -21,6 +25,24 @@ export function CompareTray() {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   useOutsideClick([rootRef], () => setOpen(false));
+
+  // The chip is easy to miss, so it announces itself: big for a moment when the list goes from empty to one, and one
+  // pulse for every page added after that. A list restored from storage on load is not an arrival.
+  const count = items.length;
+  const previous = useRef(count);
+  const [intro, setIntro] = useState(false);
+  const [pulse, setPulse] = useState(0);
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = count;
+    if (count > before && before === 0) setIntro(true);
+    else if (count > before) setPulse((n) => n + 1);
+  }, [count]);
+  useEffect(() => {
+    if (!intro) return;
+    const timer = setTimeout(() => setIntro(false), INTRO_MS);
+    return () => clearTimeout(timer);
+  }, [intro]);
 
   if (items.length === 0 || location.pathname === '/compare') return null;
 
@@ -80,15 +102,34 @@ export function CompareTray() {
           </div>
         </div>
       )}
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        className="flex items-center gap-2 rounded-full border border-neutral-200 bg-white px-3.5 py-2 text-sm font-medium text-neutral-800 shadow-lg hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:hover:bg-neutral-800"
+      <div
+        data-intro={intro ? 'true' : undefined}
+        data-pulse={pulse > 0 ? String(pulse % 2) : undefined}
+        className="folio-compare-chip flex items-center rounded-full border border-neutral-900 bg-neutral-900 text-sm font-medium text-white shadow-lg dark:border-white dark:bg-white dark:text-neutral-900"
       >
-        <Columns2 size={15} aria-hidden="true" />
-        {t('compare.tray.label', { count: items.length })}
-      </button>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+          className="flex items-center gap-2 rounded-l-full py-2 pl-3.5 pr-2 hover:bg-neutral-700 dark:hover:bg-neutral-200"
+        >
+          <Columns2 size={15} aria-hidden="true" />
+          {t('compare.tray.label', { count: items.length })}
+        </button>
+        <button
+          type="button"
+          aria-label={t('compare.clear')}
+          title={t('compare.clear')}
+          onClick={(event) => {
+            event.stopPropagation();
+            clear();
+            setOpen(false);
+          }}
+          className="mr-1.5 shrink-0 rounded-full p-1 text-neutral-300 hover:bg-neutral-700 hover:text-white dark:text-neutral-500 dark:hover:bg-neutral-200 dark:hover:text-neutral-900"
+        >
+          <X size={14} aria-hidden="true" />
+        </button>
+      </div>
     </div>
   );
 }

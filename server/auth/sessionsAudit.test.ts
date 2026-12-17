@@ -155,18 +155,18 @@ describe('stage 4: deactivation, sessions, audit log (real PG)', () => {
     it('uses the earlier of the idle deadline and verified authentication plus 30 days', async () => {
       const user = await newUser('activity-deadlines');
       const now = Date.now();
-      const fresh = await store.createSession(user.id, {}, new Date(now));
+      const fresh = await store.createSession(user.id, {}, { authenticatedAt: new Date(now) });
       expect(Date.parse(fresh.expiresAt) - now).toBeGreaterThanOrEqual(14 * day);
       expect(Date.parse(fresh.expiresAt) - now).toBeLessThan(14 * day + 2000);
-      const recent = await store.createSession(user.id, {}, new Date(now - 29 * day));
+      const recent = await store.createSession(user.id, {}, { authenticatedAt: new Date(now - 29 * day) });
       expect(Date.parse(recent.expiresAt)).toBe(now + day);
       expect((await state(recent.token)).activitySessionExpiresAt).toBe(recent.expiresAt);
-      await expect(store.createSession(user.id, {}, new Date(now - 30 * day))).rejects.toThrow();
+      await expect(store.createSession(user.id, {}, { authenticatedAt: new Date(now - 30 * day) })).rejects.toThrow();
     });
 
     it('renews only explicit same-origin activity, keeping the latest deadline across two tabs', async () => {
       const user = await newUser('activity-renewal');
-      const { token } = await store.createSession(user.id, {}, new Date(Date.now() - 10 * day));
+      const { token } = await store.createSession(user.id, {}, { authenticatedAt: new Date(Date.now() - 10 * day) });
       const [prior] = await query<{ expires_at: Date }>(
         `UPDATE sessions SET browser_active_at = now() - interval '10 days', expires_at = now() + interval '4 days'
           WHERE user_id = $1 RETURNING expires_at`, [user.id],
@@ -190,7 +190,7 @@ describe('stage 4: deactivation, sessions, audit log (real PG)', () => {
 
     it('accepts the final activity inside five minutes and sets the full idle lifetime from that activity', async () => {
       const user = await newUser('activity-final-minute');
-      const { token } = await store.createSession(user.id, {}, new Date(Date.now() - day));
+      const { token } = await store.createSession(user.id, {}, { authenticatedAt: new Date(Date.now() - day) });
       const [before] = await query<{ expires_at: Date }>(
         `UPDATE sessions SET browser_active_at = statement_timestamp() - interval '4 minutes',
            expires_at = statement_timestamp() + interval '336 hours' - interval '4 minutes'
@@ -220,10 +220,10 @@ describe('stage 4: deactivation, sessions, audit log (real PG)', () => {
 
     it('rejects expired and revoked sessions without reissuing cookies', async () => {
       const user = await newUser('activity-expired');
-      const { token } = await store.createSession(user.id, {}, new Date());
+      const { token } = await store.createSession(user.id, {}, { authenticatedAt: new Date() });
       await query("UPDATE sessions SET expires_at = now() WHERE user_id = $1", [user.id]);
       expect((await signal(token)).statusCode).toBe(401);
-      const replacement = await store.createSession(user.id, {}, new Date());
+      const replacement = await store.createSession(user.id, {}, { authenticatedAt: new Date() });
       await store.destroySession(replacement.token);
       expect((await signal(replacement.token)).statusCode).toBe(401);
     });
@@ -232,7 +232,7 @@ describe('stage 4: deactivation, sessions, audit log (real PG)', () => {
       const user = await newUser('activity-boundaries');
       for (const elapsed of [12 / 24, 29]) {
         const authTime = new Date(Date.now() - elapsed * day);
-        const { token } = await store.createSession(user.id, {}, authTime);
+        const { token } = await store.createSession(user.id, {}, { authenticatedAt: authTime });
         await query(
           `UPDATE sessions SET browser_active_at = browser_authenticated_at,
              expires_at = LEAST(browser_authenticated_at + interval '720 hours', now() + interval '12 hours')
@@ -249,7 +249,7 @@ describe('stage 4: deactivation, sessions, audit log (real PG)', () => {
 
     it('cannot renew when the session expires while the activity request waits for the row lock', async () => {
       const user = await newUser('activity-waits');
-      const { token } = await store.createSession(user.id, {}, new Date());
+      const { token } = await store.createSession(user.id, {}, { authenticatedAt: new Date() });
       const locker = await getPool().connect();
       try {
         await locker.query('BEGIN');
@@ -269,7 +269,7 @@ describe('stage 4: deactivation, sessions, audit log (real PG)', () => {
 
     it('admits no frames while the final session read is pending and ignores a stale result after revocation', async () => {
       const user = await newUser('activity-revoke-pending');
-      const { token } = await store.createSession(user.id, {}, new Date());
+      const { token } = await store.createSession(user.id, {}, { authenticatedAt: new Date() });
       const before = await store.resolveSession(token);
       let finishRead!: (value: typeof before) => void;
       const read = vi.spyOn(store, 'resolveSession').mockImplementationOnce(() => new Promise((resolve) => { finishRead = resolve; }));
@@ -317,7 +317,7 @@ describe('stage 4: deactivation, sessions, audit log (real PG)', () => {
 
     it('ends open sockets at the renewed deadline and ignores late, older deadlines', async () => {
       const user = await newUser('activity-socket');
-      const { token } = await store.createSession(user.id, {}, new Date());
+      const { token } = await store.createSession(user.id, {}, { authenticatedAt: new Date() });
       const socket = new FakeSocket();
       vi.useFakeTimers();
       try {

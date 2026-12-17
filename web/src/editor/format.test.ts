@@ -29,6 +29,43 @@ function run(text: string, from: number, to: number, format: InlineFormat): stri
 }
 
 describe('inlineFormatEdit', () => {
+  it('takes apart a run of the same format inside the selection instead of nesting it', () => {
+    // `==a ==b== c==` closed the outer highlight at the inner opener in Reading.
+    expect(run('a ==b== c', 0, 9, 'highlight')).toBe('==«a b c»==');
+    expect(run('a ==b=={.green} c', 0, 17, 'highlight')).toBe('==«a b c»==');
+    expect(run('x **b** y', 0, 9, 'bold')).toBe('**«x b y»**');
+  });
+
+  it('never writes markers inside inline code: a caret does nothing, a selection takes the whole span', () => {
+    // `` `==done==` `` showed its `==` in Reading.
+    for (const format of ['bold', 'italic', 'strike', 'highlight'] as const) {
+      const { open, close } = INLINE_MARKS[format];
+      expect(run('a `done` b', 5, 5, format)).toBe('a `do«»ne` b');
+      expect(run('a `done` b', 4, 6, format)).toBe(`a ${open}«\`done\`»${close} b`);
+      expect(run('a `done` b', 3, 7, format)).toBe(`a ${open}«\`done\`»${close} b`);
+      expect(run('a `done` b', 2, 8, format)).toBe(`a ${open}«\`done\`»${close} b`);
+    }
+    expect(applyFormatEdit('a `done` b', highlightColorEdit('a `done` b', 5, 5, 'green'))).toBe('a `done` b');
+    expect(applyFormatEdit('a `done` b', highlightColorEdit('a `done` b', 3, 7, 'green'))).toBe('a ==`done`=={.green} b');
+  });
+
+  it('takes a run of the same format whole when the selection only reaches into it', () => {
+    // `==Intro ==ma==rked==` cannot be closed by Reading.
+    expect(run('Intro ==marked== z', 0, 12, 'highlight')).toBe('==«Intro marked»== z');
+    expect(run('Intro ==marked== z', 9, 18, 'highlight')).toBe('Intro ==«marked z»==');
+    expect(run('Intro **marked** z', 0, 12, 'bold')).toBe('**«Intro marked»** z');
+    expect(run('Intro ~~marked~~ z', 0, 12, 'strike')).toBe('~~«Intro marked»~~ z');
+    expect(applyFormatEdit('Intro ==marked== z', highlightColorEdit('Intro ==marked== z', 0, 12, 'green'))).toBe('==Intro marked=={.green} z');
+    // A selection inside the run still splits it, as before.
+    expect(run('==a b c==', 4, 5, 'highlight')).toBe('==a== «b» ==c==');
+  });
+
+  it('takes a run of another format whole when the selection crosses its markers', () => {
+    // `**==bullet on**e==` interleaved the markers; Reading printed the `==`.
+    expect(run('==bullet one== x', 0, 10, 'bold')).toBe('**«==bullet one==»** x');
+    expect(run('a ==bc== d', 5, 10, 'strike')).toBe('a ~~«==bc== d»~~');
+  });
+
   it('writes the marker GFM (and GitHub) understands for each format', () => {
     expect(run('word', 0, 4, 'bold')).toBe('**«word»**');
     expect(run('word', 0, 4, 'italic')).toBe('*«word»*');
@@ -271,6 +308,13 @@ function paint(text: string, from: number, to: number, color: Parameters<typeof 
 }
 
 describe('highlightColorEdit', () => {
+  it('takes a crossed run or a badge whole and does not nest highlights', () => {
+    const paint = (text: string, from: number, to: number) => applyFormatEdit(text, highlightColorEdit(text, from, to, 'green'));
+    expect(paint('a :status[zero] b', 12, 13)).toBe('a ==:status[zero]=={.green} b');
+    expect(paint('**bold x** y', 4, 12)).toBe('==**bold x** y=={.green}');
+    expect(paint('a ==b== c', 0, 9)).toBe('==a b c=={.green}');
+  });
+
   it('wraps plain text with the colour, yellow written plain', () => {
     expect(paint('word', 0, 4, 'green')).toBe('==«word»=={.green}');
     expect(paint('word', 0, 4, 'yellow')).toBe('==«word»==');

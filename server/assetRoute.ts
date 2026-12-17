@@ -58,6 +58,11 @@ async function boundReference(entry: PageIndexEntry, sha: string): Promise<boole
   return Boolean(grant) && (await pageAssetHashes(entry)).has(sha);
 }
 
+/** The bytes of an upload that `entry` itself shows. The caller has checked that the reader may open the page. */
+export async function readPageAsset(entry: PageIndexEntry, sha: string): Promise<Buffer | undefined> {
+  return validHash(sha) && (await boundReference(entry, sha)) ? (await assets.getAsset(sha))?.data : undefined;
+}
+
 async function sendAsset(sha: string, reply: FastifyReply) {
   const asset = await assets.getAsset(sha);
   if (!asset) throw notFound('asset');

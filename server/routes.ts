@@ -29,6 +29,7 @@ import {
   validateRecentPagesBodySchema,
   AGENT_FOLDER,
   officeFormat,
+  uiLanguageSchema,
 } from '../shared/contracts.js';
 import { isFormParseError, parseFormFile } from '../shared/forms/index.js';
 import type {

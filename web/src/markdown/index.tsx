@@ -1,7 +1,7 @@
-import { followPageLink, followWikilink } from './followPageLink';
+import { followPageLink, followWikilink, openPageLinkInNewTab } from './followPageLink';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { isMdxPagePath } from '@shared/mdxMarkdown';
 import { HEADING_ID_PREFIX } from './headings';
@@ -26,6 +26,7 @@ import { readTableScrollOverrides, writeTableScrollOverrides } from './tableFit'
 import { readUnpinnedTables, writeUnpinnedTables } from './tablePin';
 import { ensureMentionIndex, mentionName, onMentionsLoaded } from './mentionIndex';
 import { onFolioLinkSettled } from './folioLinkIndex';
+import { useReadingPreview } from './readingPreview';
 import { MermaidBlock } from '../diagrams';
 import { Backlinks } from './Backlinks';
 import { PageTree } from './PageTree';
@@ -101,6 +102,11 @@ export interface MarkdownProps {
   codeCopy?: boolean;
 }
 
+/** A click that asks for a new tab: Cmd (macOS) or Ctrl, or Shift (a new window). */
+function opensInNewTab(event: MouseEvent): boolean {
+  return event.metaKey || event.ctrlKey || event.shiftKey;
+}
+
 /** How many times a wikilink the index had no row for yet is asked about again (the page was edited a moment ago and indexing lags the save). */
 const WIKILINK_RETRIES = 2;
 const WIKILINK_RETRY_MS = 1500;
@@ -168,6 +174,18 @@ export function Markdown({ markdown, live = false, space, pagePath, pageId, shar
   const { t, i18n } = useTranslation('markdown');
   const containerRef = useRef<HTMLDivElement>(null);
   const [hint, setHint] = useState<string | null>(null);
+  // Hover cards over internal page links, as in the editor. Not for a guest without a session, a note embedded in another page, or the card's own body.
+  useReadingPreview(containerRef, {
+    enabled: !shareToken && !publicSite && !isEmbedded,
+    space,
+    navigate,
+    locationKey: location.pathname,
+    renderBody: (data, cardSpace) => (
+      <MemoryRouter>
+        <Markdown markdown={data.markdown} space={cardSpace} pagePath={data.path} />
+      </MemoryRouter>
+    ),
+  });
   const [lightbox, setLightbox] = useState<{ src: string; alt: string; zoom: number } | null>(null);
   const hintTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [collapsedSlugs, setCollapsedSlugs] = useState<Set<string>>(() => (ownPageId ? readCollapsedSlugs(ownPageId) : new Set()));
@@ -340,6 +358,21 @@ export function Markdown({ markdown, live = false, space, pagePath, pageId, shar
     });
   }
 
+  function openInNewTab(anchor: HTMLAnchorElement): boolean {
+    return openPageLinkInNewTab(anchor, { space, shareToken, publicSite, showHint });
+  }
+
+  // macOS reports Ctrl+click as a context menu (and sends no click); the middle button sends `auxclick` only.
+  function handleNewTabPress(event: MouseEvent<HTMLDivElement>) {
+    const target = event.target as HTMLElement;
+    if (target.closest('.folio-markdown') !== event.currentTarget) return;
+    if (event.type === 'contextmenu' ? !event.ctrlKey || event.button !== 0 : event.button !== 1) return;
+    const anchor = target.closest<HTMLAnchorElement>('a[data-folio-nav], a[data-folio-link]');
+    if (!anchor || (shareToken && !anchor.dataset.folioNav)) return;
+    event.preventDefault();
+    openInNewTab(anchor);
+  }
+
   function handleClick(event: MouseEvent<HTMLDivElement>) {
     const target = event.target as HTMLElement;
     // A click inside a note embedded further down belongs to that <Markdown> (React bubbles it to us through the portal too).
@@ -381,7 +414,14 @@ export function Markdown({ markdown, live = false, space, pagePath, pageId, shar
     }
 
     const anchor = target.closest<HTMLAnchorElement>('a');
-    if ((anchor?.dataset.folioNav || anchor?.dataset.wikilinkSelf) && (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) return;
+    if (anchor && (opensInNewTab(event) || event.altKey)) {
+      // The browser opens a link with an address of its own.
+      if (anchor.dataset.wikilinkSelf || (anchor.dataset.folioNav && (shareToken || event.altKey))) return;
+      if (!event.altKey && openInNewTab(anchor)) {
+        event.preventDefault();
+        return;
+      }
+    }
     if (followWikilink(target, hash => {
       if (containerRef.current) findAnchor(containerRef.current, hash)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
     }, setMissingName)) {
@@ -394,7 +434,7 @@ export function Markdown({ markdown, live = false, space, pagePath, pageId, shar
   }
 
   return (
-    <div className="folio-markdown" ref={containerRef} onClick={handleClick}>
+    <div className="folio-markdown" ref={containerRef} onClick={handleClick} onContextMenu={handleNewTabPress} onAuxClick={handleNewTabPress}>
       <ReadingSelection enabled={live} root={containerRef} key={pageId ?? pagePath}>
         {rendered.map(segment =>
           segment.type === 'mermaid' ? (

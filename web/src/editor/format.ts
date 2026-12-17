@@ -27,7 +27,7 @@
  *   markdown-friendly» plus a colour choice). `==` is what Obsidian, Typora and
  *   markdown-it write; `{.token}` is the markdown-it-attrs convention for a
  *   class. Neither is GFM, so GitHub shows them literally — the owner's call.
- *   Tokens are the table-cell background palette (`BG_TOKENS`). The old
+ *   Tokens are the shared palette (shared/palette.ts). The old
  *   `<mark>` keeps being read and toggled off, never written.
  *
  * Every edit here starts from the RUNS of a format on the line (`runsOf`):
@@ -36,7 +36,9 @@
  * the owner, 24.09.2026: "I selected a piece of bold, cmd+b — it did not take
  * the bold off that part") instead of nesting another pair inside it.
  */
-import { BG_TOKENS, type BgToken } from '../markdown/tableSyntax';
+import { HIGHLIGHT_ATTR_RE } from '@shared/highlightAttr';
+import { PALETTE_TOKENS, resolvePaletteToken, type PaletteSpelling } from '@shared/palette';
+import { parseStatusAt, unescapeStatusLabel } from '@shared/status';
 import { formatLinkTarget } from './paths';
 
 export type InlineFormat = 'bold' | 'italic' | 'underline' | 'strike' | 'code' | 'highlight';
@@ -110,13 +112,12 @@ export interface FormatRun {
   open: string;
   close: string;
   /** Highlight only: the palette token the run carries, if any. */
-  color?: BgToken;
+  color?: PaletteSpelling;
   /** Underline only: written as `<ins>`/`<u>` rather than `++` (a page from before `++`). */
   legacy?: boolean;
 }
 
-export const HIGHLIGHT_COLORS = BG_TOKENS;
-const HIGHLIGHT_ATTR = /^\{\.([a-z]+)\}/;
+export const HIGHLIGHT_COLORS = PALETTE_TOKENS;
 
 /** `<ins>`/`<u>` for the legacy underline, `<mark>` for the legacy highlight. */
 const HTML_TAGS: Partial<Record<InlineFormat, string[]>> = {
@@ -175,12 +176,13 @@ export function runsOf(text: string, format: InlineFormat): FormatRun[] {
       const canOpen = !flanking || (marker.to < text.length && !/\s/.test(text[marker.to]));
       if (opener && canClose && marker.from > opener.to) {
         let to = marker.to;
-        let color: BgToken | undefined;
+        let color: PaletteSpelling | undefined;
         if (format === 'highlight') {
-          const attr = HIGHLIGHT_ATTR.exec(text.slice(marker.to));
+          const attr = HIGHLIGHT_ATTR_RE.exec(text.slice(marker.to));
           if (attr) {
             to = marker.to + attr[0].length;
-            if ((BG_TOKENS as readonly string[]).includes(attr[1])) color = attr[1] as BgToken;
+            // `{.Green}` reads as green; the run keeps the lower-case spelling, so a recolour writes it that way.
+            if (resolvePaletteToken(attr[1])) color = attr[1].toLowerCase() as PaletteSpelling;
           }
         }
         runs.push({
@@ -267,7 +269,7 @@ export function brokenRunsOf(text: string, format: InlineFormat): FormatRun[] {
     const inner = text.slice(a.to, b.from);
     if (/\S/.test(inner) && !inner.includes('\n') && (/^\s/.test(inner) || /\s$/.test(inner))) {
       // A highlight closer carries its colour: `==word =={.green}`.
-      const attr = format === 'highlight' ? HIGHLIGHT_ATTR.exec(text.slice(b.to)) : null;
+      const attr = format === 'highlight' ? HIGHLIGHT_ATTR_RE.exec(text.slice(b.to)) : null;
       const outerTo = b.to + (attr ? attr[0].length : 0);
       out.push({
         outerFrom: a.from,
@@ -399,15 +401,55 @@ export function inlineFormatEdit(
   to: number,
   format: InlineFormat,
 ): FormatEdit {
-  if (format === 'underline') return underlineEdit(text, from, to);
+  // A `:status[…]{…}` badge is one unit: a selection that touches it (or sits
+  // inside its label) formats the whole badge, never a piece of the directive.
+  const whole = expandOverStatus(text, Math.max(0, Math.min(from, text.length)), Math.max(0, Math.min(to, text.length)));
+  return inlineFormatEditRaw(text, whole.from, whole.to, format);
+}
+
+/**
+ * Inside backticks every marker is literal text (`` `==done==` `` shows its
+ * `==` in Reading), so a mark button leaves the inside of an inline code span
+ * alone: `'noop'` for a caret, and for a selection of (part of) its text the
+ * span itself (backticks included), so the marks go around it — like the
+ * underline already did, and like they do when the backticks are selected too.
+ */
+function codeSpanGuard(text: string, start: number, end: number): 'noop' | { from: number; to: number } | null {
+  for (const span of inlineSpans(text)) {
+    if (span.kind !== 'code') continue;
+    const ticks = /^`+/.exec(text.slice(span.from, span.to))![0].length;
+    const innerFrom = span.from + ticks;
+    const innerTo = span.to - ticks;
+    if (start < innerFrom || end > innerTo) continue;
+    return start === end ? 'noop' : { from: span.from, to: span.to };
+  }
+  return null;
+}
+
+function inlineFormatEditRaw(
+  text: string,
+  from: number,
+  to: number,
+  format: InlineFormat,
+): FormatEdit {
+  let start = Math.max(0, Math.min(from, text.length));
+  let end = Math.max(start, Math.min(to, text.length));
+  if (format !== 'code') {
+    const guard = codeSpanGuard(text, start, end);
+    if (guard === 'noop') return { changes: [], selection: { from: start, to: end } };
+    if (guard) ({ from: start, to: end } = guard);
+  }
+  if (format === 'underline') return underlineEdit(text, start, end);
   const { open, close } = INLINE_MARKS[format];
-  const start = Math.max(0, Math.min(from, text.length));
-  const end = Math.max(start, Math.min(to, text.length));
 
   const blank = blankSelection(text, start, end);
   if (blank) return blank;
 
-  const inner = start === end ? { from: start, to: end } : trimRange(text, start, end);
+  let inner = start === end ? { from: start, to: end } : trimRange(text, start, end);
+  // A selection that crosses a run of ANOTHER format (`**==a b**c==`) would
+  // interleave the markers, and Reading prints whichever pair it cannot
+  // close: it takes that run whole instead.
+  if (inner.from < inner.to) inner = widenOverCrossedRuns(text, inner, format);
   const run = runAround(runsOf(text, format), inner.from, inner.to);
   if (!run) {
     const broken = runAround(brokenRunsOf(text, format), inner.from, inner.to);
@@ -470,13 +512,57 @@ export function inlineFormatEdit(
 
   // Wrapping a selection that carries its own padding would put the markers
   // around the spaces, which GFM then refuses to read as emphasis at all.
+  // Runs of the same format inside lose their own markers: `==a ==b== c==`
+  // does not nest — Reading closed the outer highlight at the inner opener and
+  // printed the rest with its `==`.
+  const nested = runsOf(text, format)
+    .filter((r) => r.outerFrom >= inner.from && r.outerTo <= inner.to && (r.outerFrom > inner.from || r.outerTo < inner.to))
+    .sort((a, b) => a.outerFrom - b.outerFrom);
+  const changes: TextChange[] = [{ from: inner.from, to: inner.from, insert: open }];
+  let removed = 0;
+  let last = inner.from;
+  for (const run of nested) {
+    if (run.outerFrom < last) continue; // inside one already taken apart
+    changes.push({ from: run.outerFrom, to: run.innerFrom, insert: '' }, { from: run.innerTo, to: run.outerTo, insert: '' });
+    removed += run.innerFrom - run.outerFrom + (run.outerTo - run.innerTo);
+    last = run.outerTo;
+  }
+  changes.push({ from: inner.to, to: inner.to, insert: close });
   return {
-    changes: [
-      { from: inner.from, to: inner.from, insert: open },
-      { from: inner.to, to: inner.to, insert: close },
-    ],
-    selection: { from: inner.from + open.length, to: inner.to + open.length },
+    changes,
+    selection: { from: inner.from + open.length, to: inner.to + open.length - removed },
   };
+}
+
+function widenOverCrossedRuns(text: string, range: { from: number; to: number }, format: InlineFormat): { from: number; to: number } {
+  const others = (['bold', 'italic', 'strike', 'highlight', 'code', 'underline'] as const).filter((f) => f !== format).flatMap((f) => runsOf(text, f));
+  const same = format === 'underline' ? [] : runsOf(text, format);
+  let { from, to } = range;
+  for (let changed = true; changed; ) {
+    changed = false;
+    // A run of the SAME format that the selection only partly covers: wrapping
+    // would nest the pairs (`==Intro ==ma==rked==`, which Reading cannot close),
+    // so the selection takes that run whole and the nested pair is dissolved.
+    for (const run of same) {
+      const overlaps = from < run.outerTo && to > run.outerFrom;
+      const inside = from >= run.outerFrom && to <= run.outerTo;
+      const covers = from <= run.outerFrom && to >= run.outerTo;
+      if (!overlaps || inside || covers) continue;
+      from = Math.min(from, run.outerFrom);
+      to = Math.max(to, run.outerTo);
+      changed = true;
+    }
+    for (const run of others) {
+      // Holding (part of) one of its markers and not the other: the markers would interleave.
+      const opener = from < run.innerFrom && to > run.outerFrom;
+      const closer = from < run.outerTo && to > run.innerTo;
+      if (opener === closer) continue;
+      from = Math.min(from, run.outerFrom);
+      to = Math.max(to, run.outerTo);
+      changed = true;
+    }
+  }
+  return { from, to };
 }
 
 /* ------------------------------------------------------------- underline -- */
@@ -828,15 +914,194 @@ function plusRun(run: FormatRun): FormatRun {
   return run.legacy ? { ...run, open: '++', close: '++', legacy: false } : run;
 }
 
+/* ---------------------------------------------------------- clear formatting -- */
+
+const CLEARABLE: readonly InlineFormat[] = [
+  "highlight",
+  "underline",
+  "strike",
+  "bold",
+  "italic",
+  "code",
+];
+
+/** The word (letters, digits, `_`) the caret touches, or the caret itself when there is none. */
+function wordAround(text: string, pos: number): { from: number; to: number } {
+  const isWord = (ch: string | undefined) =>
+    ch !== undefined && /[\p{L}\p{N}_]/u.test(ch);
+  let from = pos;
+  let to = pos;
+  while (from > 0 && isWord(text[from - 1])) from--;
+  while (to < text.length && isWord(text[to])) to++;
+  return { from, to };
+}
+
+/**
+ * Take every inline format (bold, italic, underline, strike, code, highlight
+ * in any colour) off `[from, to)`. Each overlapping run is cut with the same
+ * logic as the toggle buttons (`inlineFormatEdit`), so a selection covering
+ * part of a bold run unbolds only that part and the rest keeps its markers.
+ * Links, status tags, mentions and everything else are plain text to this and
+ * stay. A caret acts on the word it touches; with no word, nothing happens.
+ */
+export function clearFormatEdit(
+  text: string,
+  from: number,
+  to: number,
+): FormatEdit {
+  let start = Math.max(0, Math.min(from, text.length));
+  let end = Math.max(start, Math.min(to, text.length));
+  if (start === end) ({ from: start, to: end } = wordAround(text, start));
+  if (start === end) return { changes: [], selection: { from, to } };
+
+  let current = text;
+  let sel = { from: start, to: end };
+  // Each step runs on the running string; the result is handed back as one replacement.
+  // Taking a format out can leave its neighbours touching (`**==*x*==**` → `***x***`): go again until stable.
+  for (let pass = 0, before = ""; pass < 4 && before !== current; pass++) {
+    before = current;
+    for (const kind of ["triple", ...CLEARABLE] as const) {
+      for (let guard = 0; guard < 200; guard++) {
+        const runs =
+          kind === "triple" ? tripleRuns(current) : runsOf(current, kind);
+        const run = runs.find(
+          (r) => sel.from < r.innerTo && sel.to > r.innerFrom,
+        );
+        if (!run) break;
+        const a = Math.max(sel.from, run.innerFrom);
+        const b = Math.min(sel.to, run.innerTo);
+        let edit: FormatEdit;
+        if (kind === "triple") {
+          // `***x***` is bold and italic in one run that neither toggle sees.
+          edit =
+            a <= run.innerFrom && b >= run.innerTo
+              ? {
+                  changes: [
+                    { from: run.outerFrom, to: run.innerFrom, insert: "" },
+                    { from: run.innerTo, to: run.outerTo, insert: "" },
+                  ],
+                  selection: {
+                    from: run.outerFrom,
+                    to: run.innerTo - run.open.length,
+                  },
+                }
+              : splitRunEdit(current, run, a, b);
+        } else {
+          edit = inlineFormatEdit(current, a, b, kind);
+        }
+        if (edit.changes.length === 0) break;
+        current = applyFormatEdit(current, edit);
+        sel = {
+          from: mapPos(edit.changes, sel.from, 1),
+          to: mapPos(edit.changes, sel.to, -1),
+        };
+      }
+    }
+  }
+  if (current === text)
+    return { changes: [], selection: { from: start, to: end } };
+  // One replacement from the first to the last differing character.
+  let head = 0;
+  while (
+    head < text.length &&
+    head < current.length &&
+    text[head] === current[head]
+  )
+    head++;
+  let tail = 0;
+  while (
+    tail < text.length - head &&
+    tail < current.length - head &&
+    text[text.length - 1 - tail] === current[current.length - 1 - tail]
+  )
+    tail++;
+  return {
+    changes: [
+      {
+        from: head,
+        to: text.length - tail,
+        insert: current.slice(head, current.length - tail),
+      },
+    ],
+    selection: { from: Math.max(0, sel.from), to: Math.max(sel.from, sel.to) },
+  };
+}
+
+/* ------------------------------------------------------ an empty marker pair -- */
+
+/** A pair of markers a caret edit wrote with nothing between them (`****`), and where. */
+export interface EmptyPair {
+  from: number;
+  to: number;
+  open: string;
+  close: string;
+}
+
+const PAIR_OPEN = new Set(Object.values(INLINE_MARKS).map((marks) => marks.open));
+const PAIR_CLOSE = /^(?:\*\*|\*|\+\+|~~|`|==(?:\{\.[a-z]+\})?)$/;
+
+/**
+ * The empty pair a caret edit just wrote, if that is what it was: `open` and
+ * `close` inserted at one spot (as one piece or two), caret between them.
+ * `offset` shifts the positions (a slice of a larger document).
+ */
+export function emptyPairOf(edit: FormatEdit, offset: number): EmptyPair | null {
+  const at = edit.changes[0]?.from;
+  if (edit.changes.length < 1 || edit.changes.length > 2 || edit.changes.some((c) => c.from !== at || c.to !== at)) return null;
+  if (edit.selection.from !== edit.selection.to) return null;
+  const all = edit.changes.map((c) => c.insert).join('');
+  const open = edit.changes.length === 2 ? edit.changes[0].insert : all.slice(0, edit.selection.from - at);
+  const close = all.slice(open.length);
+  if (edit.selection.from !== at + open.length) return null;
+  if (!PAIR_OPEN.has(open) || !PAIR_CLOSE.test(close) || close.slice(0, 2) !== open.slice(0, 2)) return null;
+  return { from: at + offset, to: at + offset + all.length, open, close };
+}
+
+/**
+ * What a caret edit does to the empty pair already pending around the caret
+ * (`prev`, in the coordinates of `text`, the text the edit applies to), as the
+ * pair — now possibly several formats deep (`***`…`***`, `**~~`…`~~**`) —
+ * that is empty after it. A second button inside `**|**` nests its markers
+ * in the middle; the same button again takes its own markers out; anything
+ * else ends the tracking (`null`). Without a pending pair, a plain
+ * `emptyPairOf`.
+ */
+export function nextEmptyPair(prev: EmptyPair | null, edit: FormatEdit, text: string): EmptyPair | null {
+  if (!prev || !pairIsEmpty(text, prev)) return emptyPairOf(edit, 0);
+  const middle = prev.from + prev.open.length;
+  if (edit.changes.length > 0 && edit.changes.every((c) => c.insert === '')) {
+    // Taking markers out: only inside the pair, and what is left stays a pair.
+    if (edit.changes.some((c) => c.from < prev.from || c.to > prev.to)) return null;
+    const keep = (side: string, base: number) =>
+      [...side].filter((_ch, i) => !edit.changes.some((c) => base + i >= c.from && base + i < c.to)).join('');
+    const open = keep(prev.open, prev.from);
+    const close = keep(prev.close, prev.to - prev.close.length);
+    return open === '' && close === '' ? null : { from: prev.from, to: prev.from + open.length + close.length, open, close };
+  }
+  const next = emptyPairOf(edit, 0);
+  if (!next || next.from !== middle) return null;
+  const size = next.to - next.from;
+  return { from: prev.from, to: prev.to + size, open: prev.open + next.open, close: next.close + prev.close };
+}
+
+/** Whether `pair` is still in `text`, with nothing between its markers. */
+export function pairIsEmpty(text: string, pair: EmptyPair): boolean {
+  return (
+    pair.to - pair.from === pair.open.length + pair.close.length &&
+    text.slice(pair.from, pair.from + pair.open.length) === pair.open &&
+    text.slice(pair.to - pair.close.length, pair.to) === pair.close
+  );
+}
+
 /* ------------------------------------------------------------- highlight -- */
 
 /** `==` plus the colour attribute a token needs; yellow is the default and is written plain. */
-export function highlightMarks(color: BgToken | null): InlineMarks {
+export function highlightMarks(color: PaletteSpelling | null): InlineMarks {
   return { open: '==', close: color && color !== 'yellow' ? `=={.${color}}` : '==' };
 }
 
 /** The colour of the highlight run the selection sits in: a token, `null` for the default, `undefined` when not highlighted. */
-export function highlightColorAt(text: string, from: number, to: number): BgToken | null | undefined {
+export function highlightColorAt(text: string, from: number, to: number): PaletteSpelling | null | undefined {
   const start = Math.max(0, Math.min(from, text.length));
   const end = Math.max(start, Math.min(to, text.length));
   const sel = start === end ? { from: start, to: end } : trimRange(text, start, end);
@@ -852,21 +1117,38 @@ export function highlightColorAt(text: string, from: number, to: number): BgToke
  * middle of a green sentence can go red. Legacy `<mark>` runs come out as
  * `==…==` too. Outside any run it wraps like `inlineFormatEdit` would.
  */
-export function highlightColorEdit(text: string, from: number, to: number, color: BgToken | null): FormatEdit {
+export function highlightColorEdit(text: string, from: number, to: number, color: PaletteSpelling | null): FormatEdit {
   const marks = highlightMarks(color);
-  const start = Math.max(0, Math.min(from, text.length));
-  const end = Math.max(start, Math.min(to, text.length));
+  let start = Math.max(0, Math.min(from, text.length));
+  let end = Math.max(start, Math.min(to, text.length));
   const blank = blankSelection(text, start, end);
   if (blank) return blank;
-  const sel = start === end ? { from: start, to: end } : trimRange(text, start, end);
+  // Inside backticks the markers would be literal text: see `codeSpanGuard`.
+  const guard = codeSpanGuard(text, start, end);
+  if (guard === 'noop') return { changes: [], selection: { from: start, to: end } };
+  if (guard) ({ from: start, to: end } = guard);
+  let sel = start === end ? { from: start, to: end } : trimRange(text, start, end);
+  // Like every format: a badge is taken whole, a crossed run of another format too.
+  if (sel.from < sel.to) sel = widenOverCrossedRuns(text, expandOverStatus(text, sel.from, sel.to), 'highlight');
   const run = runAround(runsOf(text, 'highlight'), sel.from, sel.to);
   if (!run) {
+    // Highlights inside lose their markers instead of nesting (`==a ==b== c==`).
+    const nested = runsOf(text, 'highlight')
+      .filter((r) => r.outerFrom >= sel.from && r.outerTo <= sel.to)
+      .sort((a, b) => a.outerFrom - b.outerFrom);
+    const changes: TextChange[] = [{ from: sel.from, to: sel.from, insert: marks.open }];
+    let removed = 0;
+    let last = sel.from;
+    for (const r of nested) {
+      if (r.outerFrom < last) continue;
+      changes.push({ from: r.outerFrom, to: r.innerFrom, insert: '' }, { from: r.innerTo, to: r.outerTo, insert: '' });
+      removed += r.innerFrom - r.outerFrom + (r.outerTo - r.innerTo);
+      last = r.outerTo;
+    }
+    changes.push({ from: sel.to, to: sel.to, insert: marks.close });
     return {
-      changes: [
-        { from: sel.from, to: sel.from, insert: marks.open },
-        { from: sel.to, to: sel.to, insert: marks.close },
-      ],
-      selection: { from: sel.from + marks.open.length, to: sel.to + marks.open.length },
+      changes,
+      selection: { from: sel.from + marks.open.length, to: sel.to + marks.open.length - removed },
     };
   }
   const own = highlightMarks(run.color ?? null);
@@ -1171,6 +1453,93 @@ export function linkOverSelectionEdit(text: string, from: number, to: number, ur
     selection: { from: caret, to: caret },
   };
 }
+
+
+/* ------------------------------------------------------- status targets -- */
+
+/** Where each `:status[…]{…}` badge of `text` sits. */
+function statusSpans(text: string): { from: number; to: number }[] {
+  const spans: { from: number; to: number }[] = [];
+  for (let at = text.indexOf(':status['); at >= 0; at = text.indexOf(':status[', at + 1)) {
+    const parsed = parseStatusAt(text.slice(at));
+    if (parsed) {
+      spans.push({ from: at, to: at + parsed.length });
+      at += parsed.length - 1;
+    }
+  }
+  return spans;
+}
+
+/** Widens `[from, to)` to take in every status badge it overlaps or sits inside. */
+export function expandOverStatus(text: string, from: number, to: number): { from: number; to: number } {
+  let start = from;
+  let end = to;
+  for (const span of statusSpans(text)) {
+    const touches = start === end ? span.from < start && start < span.to : span.from < end && start < span.to;
+    if (!touches) continue;
+    start = Math.min(start, span.from);
+    end = Math.max(end, span.to);
+  }
+  return { from: start, to: end };
+}
+
+/**
+ * What the status button turns into a badge: the selection (padding stays
+ * outside), widened over every inline span it covers or crosses — a selection
+ * of the whole content of `==word==` takes the `==` markers with it, and an
+ * existing badge is taken whole — so the directive never lands inside a span's
+ * markers (the owner, 28.11.2026: a highlighted "Estimates" became
+ * `==:status[ESTIMATES]==`). `label` is the covered text with the markers of the
+ * spans lying inside it removed: a badge carries plain text.
+ */
+export function statusTarget(text: string, from: number, to: number): { from: number; to: number; label: string } {
+  const picked = trimRange(text, Math.max(0, Math.min(from, text.length)), Math.max(0, Math.min(to, text.length)));
+  let start = picked.from;
+  let end = picked.to;
+  const runs = (['bold', 'italic', 'underline', 'strike', 'highlight', 'code'] as const).flatMap((format) =>
+    runsOf(text, format),
+  );
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const run of runs) {
+      if (run.outerFrom >= end || start >= run.outerTo) continue; // apart
+      const withinInner = run.innerFrom <= start && end <= run.innerTo;
+      const coversInner = start <= run.innerFrom && end >= run.innerTo;
+      const whole = start <= run.outerFrom && run.outerTo <= end;
+      // A piece of the content is fine to tag inside the span; so is a selection that already holds it all.
+      if ((withinInner && !coversInner) || whole) continue;
+      // Covers the run's content, or crosses one of its markers: the whole run.
+      const next = { from: Math.min(start, run.outerFrom), to: Math.max(end, run.outerTo) };
+      if (next.from !== start || next.to !== end) {
+        start = next.from;
+        end = next.to;
+        changed = true;
+      }
+    }
+    const widened = expandOverStatus(text, start, end);
+    if (widened.from !== start || widened.to !== end) {
+      start = widened.from;
+      end = widened.to;
+      changed = true;
+    }
+  }
+  // Drop the markers of runs inside the target, innermost text stays.
+  const cuts: { from: number; to: number }[] = [];
+  for (const run of runs) {
+    if (run.outerFrom < start || run.outerTo > end) continue;
+    cuts.push({ from: run.outerFrom, to: run.innerFrom }, { from: run.innerTo, to: run.outerTo });
+  }
+  cuts.sort((a, b) => b.from - a.from);
+  const badge = parseStatusAt(text.slice(start, end));
+  if (badge && badge.length === end - start) return { from: start, to: end, label: badge.label };
+  let label = text.slice(start, end);
+  for (const cut of cuts) label = label.slice(0, cut.from - start) + label.slice(cut.to - start);
+  // A badge inside the span gives its label, not its directive (`:status\[Done\]` printed as text).
+  if (label.includes(':status[')) label = label.replace(new RegExp(STATUS_IN_LABEL, 'g'), (_whole, inner: string) => unescapeStatusLabel(inner));
+  return { from: start, to: end, label };
+}
+
+const STATUS_IN_LABEL = String.raw`:status\[((?:\\.|[^\]\\\n])*)\](?:\{[^}\n]*\})?`;
 
 /* ------------------------------------------------------------ block quote -- */
 

@@ -4,17 +4,47 @@ import { ofmTokenAt } from './ofm-live';
 import { Prec, Text } from '@codemirror/state';
 import { Decoration, EditorView } from '@codemirror/view';
 import { folioLinkNavPath, parseFolioLink } from '../markdown/folioLinks';
-import { followPageLink, followWikilink } from '../markdown/followPageLink';
+import { followPageLink, followWikilink, openPageLinkInNewTab } from '../markdown/followPageLink';
 import { HEADING_ID_PREFIX } from '../markdown/headings';
 import { renderMarkdownToHtml } from '../markdown/pipeline';
-import { LruCache, linkAt } from './link-preview';
+import { isOpenModifier } from './link-open';
+import { LruCache } from './link-preview';
 import { revealSource } from './editor-services';
-import { computeInlineSpecs } from './live-decorations';
+import { computeInlineSpecs, type DocText } from './live-decorations';
 import { pageContextFacet, type PageContext } from './live-preview';
+import { indirectLink } from './reference-links';
 import { fragmentId, scrollToDocumentFragment } from './scroll-to-heading';
 import { showToast } from './toast';
 
 const marks = new WeakMap<PageContext, LruCache<Decoration | null>>();
+
+interface LinkAtPos {
+  url: string;
+  definition?: string;
+  from: number;
+  to: number;
+}
+
+/**
+ * The markdown Link node covering `pos`, with its URL. Both sides are tried
+ * because a caret sitting exactly on a link boundary resolves outwards.
+ */
+function linkAt(doc: DocText, tree: Tree, pos: number): LinkAtPos | null {
+  for (const side of [1, -1] as const) {
+    for (let node = tree.resolveInner(pos, side); node; node = node.parent!) {
+      if (node.name === 'URL' && node.parent?.name !== 'Link' && node.parent?.name !== 'Image') {
+        return { url: doc.sliceString(node.from, node.to), from: node.from, to: node.to };
+      }
+      if (node.name === 'Link') {
+        const url = node.getChild('URL');
+        if (url) return { url: doc.sliceString(url.from, url.to), from: node.from, to: node.to };
+        return indirectLink(doc, tree, node) ?? null;
+      }
+      if (!node.parent) break;
+    }
+  }
+  return null;
+}
 
 function linkSource(doc: Text, tree: Tree, from: number, cls: string) {
   return cls === 'cm-md-link' ? linkAt(doc, tree, from) : ofmTokenAt(doc, tree, from);
@@ -126,8 +156,15 @@ export function lineLinks(view: EditorView, context: PageContext, lines: readonl
   for (const line of unread) found.set(line, []);
   const read = findLineLinks(view, unread, references);
   linkMarks(context, read.map(({ doc, tree, spec }) => ({ doc, tree, from: spec.from, cls: spec.cls }))).forEach((mark, i) => {
-    const { spec, index, start } = read[i];
-    if (mark) found.get(unread[index])!.push({ from: spec.from - start, to: spec.to - start, attributes: { ...mark.spec.attributes, class: spec.cls } });
+    if (!mark) return;
+    const { doc, tree, spec, index, start } = read[i];
+    const link = linkSource(doc, tree, spec.from, spec.cls)!;
+    // Where the hover card reads what the link points at (`cellLinkAt`).
+    const target = 'url' in link ? link.url : doc.sliceString(link.from, link.to);
+    found.get(unread[index])!.push({
+      from: spec.from - start, to: spec.to - start,
+      attributes: { ...mark.spec.attributes, class: spec.cls, 'data-target': target },
+    });
   });
   for (const line of unread) links.set(line, found.get(line)!);
   return lines.map(line => found.get(line)!);
@@ -164,13 +201,34 @@ export function openDocumentLink(anchor: HTMLAnchorElement, view: EditorView) {
   return true;
 }
 
+/** Opens a link of the text or of a cell in a new tab. */
+export function openDocumentLinkInNewTab(anchor: HTMLAnchorElement, view: EditorView): void {
+  const { space, shareToken } = view.state.facet(pageContextFacet);
+  if (openPageLinkInNewTab(anchor, { space, shareToken, showHint: message => showToast(view, message) })) return;
+  if (anchor.dataset.folioTag || anchor.dataset.wikilinkState) followEditorDocumentLink(anchor, view);
+  else if (/^https?:$/.test(anchor.protocol)) window.open(anchor.href, '_blank', 'noopener,noreferrer');
+  else window.location.href = anchor.href;
+}
+
+/** A modified click with the mouse: the press has opened the link (link-open.ts). */
+function openedByPress(event: MouseEvent): boolean {
+  return event.detail > 0 && isOpenModifier(event);
+}
+
+/** Marks a widget whose links open as the links of the text: a modified press opens them (link-open.ts). */
+export const WIDGET_LINKS = 'data-folio-widget-links';
+
 /** Opens the links of a widget on a click or Enter, as the links of the text open. */
 export function followWidgetLinks(widget: HTMLElement, view: EditorView): void {
+  widget.setAttribute(WIDGET_LINKS, '');
   const follow = (event: MouseEvent | KeyboardEvent) => {
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if ('key' in event ? event.key !== 'Enter' : event.button !== 0) return;
     const anchor = (event.target as Element).closest<HTMLAnchorElement>('a[href]');
     if (!anchor) return;
+    if (event.metaKey || event.ctrlKey || event.altKey) {
+      if (!('key' in event) && openedByPress(event) && !anchor.closest('.folio-markdown')) event.preventDefault();
+      return;
+    }
+    if ('key' in event ? event.key !== 'Enter' : event.button !== 0) return;
     // The press never took the focus from an open cell (of any table) or its link
     // popover, and leaving the page destroys the editor without an update for
     // `tableCellRescue` to write in.
@@ -201,7 +259,8 @@ export function followWidgetLinks(widget: HTMLElement, view: EditorView): void {
 export const documentLinkEvents = Prec.highest(EditorView.domEventHandlers({
   click(event, view) {
     const anchor = (event.target as Element | null)?.closest<HTMLAnchorElement>('a.cm-folio-document-link[href]');
-    if (!anchor || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey) return false;
+    if (!anchor || event.button !== 0) return false;
+    if (event.ctrlKey || event.metaKey || event.altKey) return openedByPress(event);
     const selection = view.dom.ownerDocument.getSelection();
     if (event.shiftKey || !view.state.selection.main.empty || (selection && !selection.isCollapsed)) return true;
     return openDocumentLink(anchor, view);

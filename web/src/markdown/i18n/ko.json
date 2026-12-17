@@ -28,7 +28,8 @@
     "danger": "위험",
     "bug": "버그",
     "example": "예시",
-    "quote": "인용"
+    "quote": "인용",
+    "toggle": "펼치기/접기"
   },
   "table": {
     "switchToScroll": "원래 열 너비로 보기(가로 스크롤)",

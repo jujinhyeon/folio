@@ -10,6 +10,7 @@ import type { UiLanguage } from '../shared/contracts.js';
 import { serverText } from './serverText.js';
 
 export type StarterLanguage = UiLanguage;
+
 export interface StarterTemplate {
   /** File stem inside `_templates/`. */
   stem: string;

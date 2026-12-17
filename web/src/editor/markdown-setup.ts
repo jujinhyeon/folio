@@ -5,12 +5,24 @@
  * Colors come from CSS custom properties defined in editor.css so light/dark
  * follow `prefers-color-scheme` without rebuilding the theme.
  */
+import { listStartPopover } from './list-start';
+import { listGap } from './list-gap';
+import { selectionTint } from './selection-tint';
+import { wholeTableEdits } from './table/table-pointer';
+import { keepRunMarkersPaired } from './run-guard';
+import { createFindPanel } from './search-panel';
+import { doubleClickSelectsAddress } from './dblclick-select';
+import { marginMultiClick, tripleClickSelectsCallout, tripleClickSelectsLineText } from './callout-select';
+import { modClickOpensLinks } from './link-open';
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
-import { defaultKeymap } from '@codemirror/commands';
+import { copyLineDown, defaultKeymap } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { FolioHighlight } from './highlight-syntax';
 import { FolioUnderline } from './underline-syntax';
 import { FolioStatus } from './status-syntax';
+import { FolioWikilink } from './wikilink-syntax';
+import { FolioMention } from './mention-syntax';
+import { FolioPagetree } from './pagetree-syntax';
 import { HighlightStyle, bracketMatching, indentOnInput, syntaxHighlighting } from '@codemirror/language';
 import { languages } from '@codemirror/language-data';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
@@ -68,6 +80,9 @@ const CODE_SYNTAX_COLOR: Record<CodeSyntaxRole, string> = {
   punctuation: 'var(--folio-ed-muted)',
   invalid: 'var(--folio-ed-danger)',
 };
+
+/** The Lezer extensions of the editor's markdown parser, in one list so tests parse with exactly what the editor does. */
+export const FOLIO_MARKDOWN_EXTENSIONS: MarkdownConfig[] = [FolioHighlight, FolioUnderline, FolioStatus, FolioWikilink, FolioMention, FolioPagetree, noSetextHeadings];
 
 const folioHighlight = HighlightStyle.define([
   { tag: t.heading1, fontSize: '1.9rem', fontWeight: '650', lineHeight: '1.3', letterSpacing: '-0.01em' },
@@ -162,8 +177,16 @@ const folioTheme = EditorView.theme({
     borderRadius: '4px',
     padding: '2px 6px',
   },
-  '.cm-searchMatch': { backgroundColor: 'var(--folio-ed-selection-match)' },
-  '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: 'var(--folio-ed-selection)' },
+  // Find matches: a soft accent wash, and the current one stronger with a ring,
+  // readable on both the light and the dark surface.
+  '.cm-searchMatch': {
+    backgroundColor: 'color-mix(in srgb, var(--folio-ed-accent) 24%, transparent)',
+    borderRadius: '2px',
+  },
+  '.cm-searchMatch.cm-searchMatch-selected': {
+    backgroundColor: 'color-mix(in srgb, var(--folio-ed-accent) 55%, transparent)',
+    outline: '1.5px solid var(--folio-ed-accent)',
+  },
   '.cm-tooltip': {
     backgroundColor: 'var(--folio-ed-panel)',
     border: '1px solid var(--folio-ed-border)',
@@ -188,7 +211,7 @@ export function markdownEditorExtensions(): Extension {
     // merely STARTS with a URL, refuses a selection with formatting in it and
     // writes a `)` into the target unescaped. `pasteLinkOverSelection` below
     // does the same job by the rules in format.ts, shared with table cells.
-    markdown({ base: markdownLanguage, codeLanguages: languages, extensions: [FolioHighlight, FolioUnderline, FolioStatus, noSetextHeadings], pasteURLAsLink: false }),
+    markdown({ base: markdownLanguage, codeLanguages: languages, extensions: FOLIO_MARKDOWN_EXTENSIONS, pasteURLAsLink: false }),
     syntaxHighlighting(folioHighlight),
     folioTheme,
     EditorView.lineWrapping,
@@ -202,7 +225,7 @@ export function markdownEditorExtensions(): Extension {
     bracketMatching(),
     closeBrackets(),
     highlightSelectionMatches(),
-    search({ top: true }),
+    search({ top: true, createPanel: createFindPanel }),
     autocompletion({
       override: [slashMenu, fenceLanguages, wikilinkCompletions, mentionCompletions, emojiCompletions],
       icons: false,
@@ -233,6 +256,21 @@ export function markdownEditorExtensions(): Extension {
     // defaultKeymap below, which has no Tab binding of its own — everywhere
     // that isn't a list line, Tab keeps moving focus on as it always has.
     listIndentKeymap,
+    // Click a list number: set where the numbering starts.
+    listStartPopover,
+    // The blank line a list starting at N needs under a paragraph, drawn thin (list-gap.ts).
+    listGap,
+    // Selection visible over highlighted text (selection-tint.ts).
+    selectionTint,
+    wholeTableEdits,
+    keepRunMarkersPaired,
+    // Double-click on an e-mail, URL or link label selects all of it.
+    doubleClickSelectsAddress,
+    tripleClickSelectsCallout,
+    tripleClickSelectsLineText,
+    marginMultiClick,
+    // Cmd/Ctrl+click on a link opens it (link-open.ts).
+    modClickOpensLinks,
     // Function form: CodeMirror builds it when the document is empty, so the
     // current language applies without reconfiguring the extension.
     placeholder(() => {
@@ -241,7 +279,16 @@ export function markdownEditorExtensions(): Extension {
       return dom;
     }),
     // Above defaultKeymap so Mod-f/Mod-d reach search and completion first.
-    Prec.high(keymap.of([...closeBracketsKeymap, ...searchKeymap, ...completionKeymap])),
+    Prec.high(
+      keymap.of([
+        ...closeBracketsKeymap,
+        // Mod-d is "duplicate the selected lines" here, not the package's
+        // select-next-occurrence (nothing else in the app relied on it).
+        ...searchKeymap.filter((binding) => binding.key !== 'Mod-d'),
+        { key: 'Mod-d', run: copyLineDown, preventDefault: true },
+        ...completionKeymap,
+      ]),
+    ),
     // No history() here on purpose: undo/redo is owned by the Yjs UndoManager.
     keymap.of(defaultKeymap),
   ];

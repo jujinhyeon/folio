@@ -220,7 +220,7 @@ describe('GET /a/:sha/:filename — what an uploaded file is served as (F-04)', 
     expect((await get()).statusCode).toBe(404);
     const apiToken = await authStore.createApiToken(editor.id, 'reader', ['read']);
     expect((await app.inject({ url, headers: { authorization: `Bearer ${apiToken.token}` } })).statusCode).toBe(200);
-    const expired = await authStore.createSession(editor.id, {}, new Date());
+    const expired = await authStore.createSession(editor.id, {}, { authenticatedAt: new Date() });
     await query("UPDATE sessions SET expires_at = now() - interval '1 minute' WHERE token_hash = $1", [createHash('sha256').update(expired.token).digest('hex')]);
     expect((await app.inject({ url, headers: { cookie: `${session.SESSION_COOKIE_NAME}=${expired.token}` } })).statusCode).toBe(401);
     await authStore.destroySession(login.token);
