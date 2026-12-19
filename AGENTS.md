@@ -88,8 +88,8 @@ Breaking one of these is a bug, whatever the task was.
 
 ## Upstream updates
 
-`origin/main` is the fork's shared branch. Leave the former `custom` branch
-unchanged. Preserve upstream history with a merge commit for each update.
+`origin/main` is the fork's shared branch.
+Preserve upstream history with a merge commit for each update.
 Never rebase the fork onto upstream or squash an upstream merge.
 
 1. Check `git status --short --branch` and `git worktree list`. Preserve
