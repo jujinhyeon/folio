@@ -14,12 +14,6 @@ export function SyncStatusChip({ git }: SyncStatusChipProps) {
   if (!git) return null;
 
   switch (git.status) {
-    case 'local':
-      return (
-        <span className="shrink-0 rounded-full bg-neutral-200 px-1.5 py-0.5 text-[10px] font-medium text-neutral-600 dark:bg-neutral-700 dark:text-neutral-300">
-          {t('git.status.local')}
-        </span>
-      );
     case 'clean':
       return (
         <span

@@ -836,7 +836,6 @@
       "takeGit": "Prendre la version de Git"
     },
     "status": {
-      "local": "local",
       "synced": "Synchronisé",
       "syncing": "Synchronisation…",
       "pendingChanges": "Des modifications n’ont pas été envoyées (push) ou récupérées (pull)",

@@ -834,7 +834,6 @@
       "takeGit": "Take the version from git"
     },
     "status": {
-      "local": "local",
       "synced": "Synced",
       "syncing": "Syncing…",
       "pendingChanges": "There are unpushed/unpulled changes",

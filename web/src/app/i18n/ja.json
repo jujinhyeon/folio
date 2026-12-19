@@ -828,7 +828,6 @@
       "takeGit": "Gitのバージョンを採用"
     },
     "status": {
-      "local": "ローカル",
       "synced": "同期済み",
       "syncing": "同期中…",
       "pendingChanges": "未プッシュ／未プルの変更があります",

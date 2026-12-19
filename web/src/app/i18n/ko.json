@@ -834,7 +834,6 @@
       "takeGit": "Git 버전 사용"
     },
     "status": {
-      "local": "로컬",
       "synced": "동기화됨",
       "syncing": "동기화 중…",
       "pendingChanges": "보내거나 가져올 변경 사항이 있습니다",
