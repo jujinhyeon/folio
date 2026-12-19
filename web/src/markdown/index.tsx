@@ -1,5 +1,5 @@
 import { followPageLink, followWikilink, openPageLinkInNewTab } from './followPageLink';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -38,6 +38,7 @@ import './i18n/register';
 import './markdown.css';
 import './status.css';
 import { attachGlossaryTooltips } from './glossaryTooltip';
+import { attachFootnotePopovers } from './footnotePopover';
 
 // Round 13: re-exported here so EDITOR's live block-widget can
 // `import { PageTree } from '../../markdown'`, the same path/pattern
@@ -321,6 +322,11 @@ export function Markdown({ markdown, live = false, space, pagePath, pageId, shar
   useEffect(() => {
     if (containerRef.current) return attachGlossaryTooltips(containerRef.current);
   }, [rendered]);
+
+  // Before the pointer can move over the new marks.
+  useLayoutEffect(() => {
+    if (containerRef.current) return attachFootnotePopovers(containerRef.current, `${space}/${pagePath}`);
+  }, [rendered, space, pagePath]);
 
   // A wikilink the index has no row for yet (the page was edited a moment ago): ask again, a couple of times.
   useEffect(() => {

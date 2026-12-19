@@ -430,6 +430,82 @@ Plain TypeScript with no DOM lives in `shared/` so both sides import it.
   another.
   The press on a link has to stay prevented: left to the browser it blurs the open
   cell, the commit rebuilds the grid, and the link is gone before its click.
+- **Footnotes** (`editor/footnotes.ts`, `markdown/footnotePopover.ts`): the
+  editor reads the notes of the document with a line scanner that follows GFM
+  (indented and lazy lines, fenced code skipped, the first of two notes with
+  one label wins) and marks `[^label]` only where a note exists, outside code.
+  Lezer has no footnote syntax, and a note that is one address parses as a
+  link definition, so `indirectLink` (`reference-links.ts`) ignores names that
+  start with `^`. A mark in a closed table cell is painted with the CSS Custom
+  Highlight API (`folio-footnote`), as cell comments are, and a press on it is
+  found by the rectangles of its range and stopped before the cell opens; an
+  open cell is left alone. `hoverFootnotes` opens a card after the pointer
+  (not a finger) rests 300 ms on a mark, and that card closes 300 ms after the
+  pointer has left the mark and the card. Wikipedia's Popups code gives
+  reference previews the same 300 ms (`FETCH_START_DELAY` 150 ms and the 150
+  ms that Cite registers); its page previews wait 500 ms. `spot` tells one
+  mark from another (in the text of the editor its position; in a closed table
+  cell the text node of the cell and the offset in it; in Reading its element)
+  and names the note it points to, so a click on the mark of an open card
+  keeps it (`pinFootnotePopover`) instead of drawing it anew, and `spotAt`
+  finds the mark under a press even when something drawn inside it splits it:
+  a press on the mark does not close its card, and a press that moves the
+  pointer opens nothing. The waiting mark, the mark under the pointer and the
+  mark that Escape dismissed are kept once for all pages, because an embedded
+  page, in Reading or in the editor, is a `<Markdown>` with marks of its own
+  inside another page: the innermost page under the pointer decides a move
+  (`decided`). In the editor the note of a card is a `<Markdown>` too, but the
+  card is in `<body>`, and moves over it are left to the card (`inCard`).
+  Escape cancels the wait and dismisses the mark under the pointer, also when
+  no card is open, and the mark under the card when the pointer is on the
+  card. An edit moves marks and draws them anew, in live Reading into the old
+  elements, so the place of the dismissed mark is forgotten after it
+  (`forgetFootnoteSpots`); until the pointer has left, any mark of the same
+  note in the same page then counts as the dismissed one, and a mark of
+  another note opens. The page is told by its path in Reading, because an edit
+  can mount an embedded page again. A scroll or an edit under a still pointer
+  sends `pointerover` and no move, and neither while the pointer stays on the
+  text of one closed cell, so a scroll and an edit also look again at what is
+  under the pointer (`lookUnderPointer`): the editor once its measure is over,
+  because it ends with a scroll that keeps the text in its place, and Reading
+  once every page of the drawing is in (`lookOnceDrawn`), because React draws
+  an embedded page before the page around it. One function takes in all of it
+  (`see`): a page that moved under the pointer can end a wait but begins none.
+  A wait goes on when its mark is drawn anew under the pointer, as when the
+  names of the linked pages arrive just after the page opened. An embedded
+  page that is mounted again is away for a moment, and what lies below it
+  moves up and back, so a wait on a mark of that page goes on and opens the
+  note if the page is back in time, and after an edit the dismissed mark stays
+  dismissed until the pointer has been seen on it again and then off it, or
+  has moved beside it. What moves a closed cell without a scroll or an edit,
+  such as an image that loads above it, is seen at the next move or scroll. A
+  page that goes away altogether is not told from that: when it comes back,
+  the mark that was dismissed opens nothing until the pointer has moved over
+  the page beside the mark, and neither does the mark the pointer was on
+  before an Escape pressed meanwhile, unless another page was drawn in
+  between. A card the keyboard is in stays when the pointer rests on another
+  mark, and a nested note in Reading has no `spot`, so a click on the mark
+  shows the mark's own note again. The card is one fixed node in `<body>` that
+  reads where its mark is (`anchor`) whenever something scrolls or the window
+  changes size, and closes when the mark leaves the view or the box that
+  scrolled. In the editor `mountMarkdown` draws the note; the reader's own
+  edit closes the card, an edit of someone else moves it with the mark
+  (`followEdit`) and closes it when the mark or its note is gone, when the
+  mark names another note, when it takes the mark from under the pointer that
+  opened the card, and in a closed table cell when the edit is in the same
+  table, whose grid is drawn anew; the card keeps the text the note had when
+  it opened. The card of an embedded page moves with its mark when the page
+  around it changes; when that takes the mark out of view in Reading, a
+  clicked card stays where it is until the next scroll or change of the window
+  size, and one the pointer opened closes as when the pointer leaves. In
+  Reading the card holds a copy of the note from the list, a click on a link
+  in it is passed to the same link in the list, and a click on a mark in it
+  shows that note in the same card. The card takes Escape before the dialog
+  the page is shown in, unless the focus is in another dialog (`page` names
+  the page of the mark); a menu or a popover that is not a dialog loses that
+  Escape. A scroll of a box that does not hold the mark (`markNode`), such as
+  a sidebar or a wide table, is ignored. The scan of the notes runs once for
+  each version of the document.
 - **Links in widgets** (table cells, the previews of HTML blocks, details and
   MDX components, `::pagetree`) open through `followWidgetLinks`
   (`document-links.ts`), by the rules of the links in the text. The three
@@ -1404,6 +1480,31 @@ Each of these was a real defect. They are here so that nobody pays twice.
   (`[text](page)`) is not followed. Renaming a folder does not follow a link to
   the folder itself that is percent-encoded (`[text](My%20folder/)`), and does
   not escape a space in the new name there; moving the folder does both.
+- In the editor only the pointer or a tap opens a footnote card: a mark in the
+  editor's text cannot be reached with the keyboard. In Reading the mark is a
+  link, and Enter opens the card with the focus in it; the focus alone does
+  not open it, as it does on Wikipedia. The card was checked in desktop Chrome
+  and in Chrome's mobile emulation, not on a phone with its on-screen
+  keyboard, in Safari or in Firefox.
+- The editor finds the notes of a page with a line scanner, not the GFM parser
+  of Reading. It misses a note inside a quote (`> [^1]: …`) or a list item (`-
+  [^1]: …`), and counts a note written inside an HTML block or inside a code
+  block of a list item, which Reading does not, and it does not read a label
+  with an escaped bracket (`[^a\]b]`). Where a note ends differs in rare
+  lines: a line after indented code, a line that starts with an HTML tag, a
+  line of backticks with a backtick after them. A line of `===` in a note is a
+  heading in the editor's card and text in Reading. A mark in the preview of a
+  details block, an HTML block or an MDX component is not highlighted, and a
+  mark inside a note shows as written in the editor's card: these previews
+  draw their own Markdown, where a footnote would be numbered apart from the
+  page.
+- Reading renders the text on either side of a Mermaid diagram, a base, a page
+  tree or an embedded form apart (`readingDocument.ts`), so a mark and its
+  note on opposite sides of such a block are not joined: the mark stays plain
+  text and opens no card, while the editor highlights it. A card of Reading
+  closes whenever the page is drawn anew (`rendered` changes): when the names
+  of links and mentions arrive just after the page opens, and on an edit of
+  someone else in live Reading.
 - Offline mode does not cover data tables, forms, uploads or templates.
 - Reactions exist on whiteboard shapes only, not on documents, tables or
   comments, and live in the database, not in the board's file or in Git.

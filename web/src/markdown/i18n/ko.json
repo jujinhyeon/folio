@@ -76,5 +76,8 @@
     "create": "‘{{name}}’ 페이지 만들기",
     "creating": "만드는 중…",
     "createFailed": "페이지를 만들지 못했습니다"
+  },
+  "footnote": {
+    "label": "각주"
   }
 }

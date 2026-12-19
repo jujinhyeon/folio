@@ -76,5 +76,8 @@
   "code": {
     "copy": "コードをコピー",
     "copied": "コピーしました"
+  },
+  "footnote": {
+    "label": "脚注"
   }
 }

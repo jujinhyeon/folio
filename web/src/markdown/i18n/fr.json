@@ -77,5 +77,8 @@
   "code": {
     "copy": "Copier le code",
     "copied": "Copié"
+  },
+  "footnote": {
+    "label": "Note de bas de page"
   }
 }

@@ -76,5 +76,8 @@
     "create": "Create page “{{name}}”",
     "creating": "Creating…",
     "createFailed": "Could not create the page"
+  },
+  "footnote": {
+    "label": "Footnote"
   }
 }

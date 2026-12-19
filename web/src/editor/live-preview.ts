@@ -11,6 +11,7 @@ import { clipboardWritable } from '../markdown/codeBlocks';
 import { CodeCopyWidget } from './code-copy-widget';
 import { documentLinkDecoration, documentLinkEvents } from './document-links';
 import { tableCellHighlights } from './table/table-cell-highlights';
+import { footnotes } from './footnotes';
 import { syntaxTree } from '@codemirror/language';
 import { Facet, StateField, type EditorState, type Extension, type Range } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, type Command, type DecorationSet, type ViewUpdate, type WidgetType } from '@codemirror/view';
@@ -373,6 +374,7 @@ export const livePreview: Extension = [
   calloutTitleEditing,
   blockWidgets,
   tableCellHighlights,
+  footnotes,
   inlineDecorations,
   // Folded markers (link brackets, emphasis/strikethrough marks, etc.) render
   // as nothing, so without this the caret can be moved or clicked strictly

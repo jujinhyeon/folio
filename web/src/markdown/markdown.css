@@ -994,6 +994,71 @@ html[data-theme='dark'] .folio-glossary-tip {
   color: #e7e5e4;
 }
 
+/* A footnote mark: resting the pointer on it or a click shows its note in a card (markdown/footnotePopover.ts). */
+.folio-markdown a[data-footnote-ref] {
+  padding: 0 0.25em;
+  border-radius: 3px;
+  background-color: color-mix(in srgb, var(--md-link) 14%, transparent);
+  text-decoration: none;
+}
+.folio-markdown a[data-footnote-ref]:hover {
+  background-color: color-mix(in srgb, var(--md-link) 24%, transparent);
+}
+
+/* The card with the note of a footnote mark. Like the glossary card it lives
+   in <body> as position: fixed, with colors of its own. Its note is drawn by
+   <Markdown> or copied from the list of notes, inside a .folio-markdown that
+   carries the colors of the text. */
+.folio-footnote-tip {
+  position: fixed;
+  z-index: 80;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 12px));
+  max-height: min(320px, 50vh);
+  overflow: auto;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #e7e5e4;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1c1917;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.folio-footnote-tip:focus {
+  outline: none;
+}
+.folio-footnote-tip:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+.folio-footnote-tip .folio-markdown {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+.folio-footnote-tip .folio-markdown p:last-child,
+.folio-footnote-tip .folio-markdown > :last-child,
+.folio-footnote-tip .folio-md-segment:last-child > :last-child {
+  margin-bottom: 0;
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme='light']) .folio-footnote-tip {
+    border-color: #34302d;
+    background: #211d1b;
+    color: #e7e5e4;
+  }
+}
+html[data-theme='dark'] .folio-footnote-tip {
+  border-color: #34302d;
+  background: #211d1b;
+  color: #e7e5e4;
+}
+
 /* Mermaid island spacing (the block itself is styled by <MermaidBlock>) ---- */
 
 .folio-markdown .folio-mermaid-segment { margin: 1.25em 0; }

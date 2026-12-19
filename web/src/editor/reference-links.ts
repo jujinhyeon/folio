@@ -102,7 +102,8 @@ export function indirectLink(doc: DocText, tree: Tree, node: SyntaxNode): Indire
   const name = label && label.to - label.from > 2
     ? doc.sliceString(label.from + 1, label.to - 1)
     : doc.sliceString(marks[0].to, marks[1].from);
-  const reference = definitions(doc, tree).get(normalizeIdentifier(name));
+  // `[^name]` is a footnote mark, also when its note is one address.
+  const reference = name.startsWith('^') ? undefined : definitions(doc, tree).get(normalizeIdentifier(name));
   if (reference) return {
     from: node.from, to: node.to, labelFrom: marks[0].to, labelTo: marks[1].from,
     url: reference.url, definition: reference.markdown,

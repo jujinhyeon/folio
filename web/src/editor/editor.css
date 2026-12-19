@@ -3587,6 +3587,28 @@ body:has([data-app-modal]) :is(
   }
 }
 
+/* A footnote mark that has a note (footnotes.ts): resting the pointer on it or
+   a click shows the note. The dotted line keeps the mark apart from the text
+   where the tint is faint. */
+.folio-editor .cm-footnote-ref,
+.folio-editor .cm-footnote-ref * {
+  color: var(--folio-ed-accent);
+}
+.folio-editor .cm-footnote-ref {
+  border-radius: 3px;
+  background-color: color-mix(in srgb, var(--folio-ed-accent) 14%, transparent);
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+/* The same mark in a closed table cell, painted with the CSS Custom Highlight API. */
+::highlight(folio-footnote) {
+  background-color: color-mix(in srgb, var(--folio-ed-accent, #1d6fa5) 14%, transparent);
+  color: var(--folio-ed-accent, #1d6fa5);
+  text-decoration: underline dotted;
+}
+
 /* Reading mode paints the same ranges with the CSS Custom Highlight API (comment-reading.ts). */
 ::highlight(folio-comment) {
   background-color: var(--folio-ed-comment, rgb(255 212 0 / 22%));

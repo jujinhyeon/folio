@@ -59,6 +59,26 @@ page is not a secure context (plain HTTP to any address but a loopback one such
 as `localhost`), where the browser offers no clipboard to write to. Editors can
 also copy code from a block with the same button.
 
+**Footnotes.** A GFM footnote mark (`[^1]`, `[^source]`) that has a note
+(`[^1]: …`) is tinted in the editor, in a table cell and in Reading, and
+underlined with dots in the editor. When the pointer rests on it for 300 ms,
+the note shows next to the mark, without moving the page: below the mark, or
+above it when there is no room below. The card closes 300 ms after the pointer
+has left the mark and the card, so the pointer can move into the card. A touch
+screen has no hover: a tap shows the note, and so does a click. A card that was
+clicked or tapped stays when the pointer leaves; the pointer resting on another
+mark shows that mark's note in its place. After Escape the mark under the
+pointer opens no card by itself until the pointer has left it; a click on it
+still does. Bold text and links in the note are drawn as in the page, and a
+link in the note opens as a link of the page does; in Reading a click on a mark
+in the note shows that note in the same card. The card moves with its mark when
+the page scrolls or the window changes size, and closes once the mark is out of
+view, on Escape and on a click outside it. Escape closes the card only, not a
+dialog the page is shown in. A mark without a note gets no tint and opens no
+card. Reading draws a Mermaid diagram, a base, a page tree or an embedded form
+apart from the text around it, so a mark on one side of such a block and its
+note on the other stay plain text there.
+
 **Obsidian markup is read, not written.** A vault's notes look right in Folio:
 the files are never changed, Folio only draws what is already in the text, in
 both the reader and the editor.

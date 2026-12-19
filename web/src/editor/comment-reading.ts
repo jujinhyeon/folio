@@ -262,7 +262,7 @@ interface HighlightRegistry {
   delete(name: string): void;
 }
 
-function registry(): { registry: HighlightRegistry; Highlight: new (...ranges: Range[]) => unknown } | null {
+export function highlightRegistry(): { registry: HighlightRegistry; Highlight: new (...ranges: Range[]) => unknown } | null {
   const css = (globalThis as { CSS?: { highlights?: HighlightRegistry } }).CSS;
   const ctor = (globalThis as { Highlight?: new (...ranges: Range[]) => unknown }).Highlight;
   return css?.highlights && ctor ? { registry: css.highlights, Highlight: ctor } : null;
@@ -270,7 +270,7 @@ function registry(): { registry: HighlightRegistry; Highlight: new (...ranges: R
 
 /** Paints the ranges; the active thread's in the stronger colour. Returns the function that takes them off again. */
 export function paintReadingHighlights(ranges: ReadonlyMap<string, Range>, activeId: string | null): () => void {
-  const api = registry();
+  const api = highlightRegistry();
   if (!api) return () => {};
   const normal: Range[] = [];
   const active: Range[] = [];
