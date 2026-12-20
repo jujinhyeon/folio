@@ -79,8 +79,10 @@ it('previews a launched Markdown file and discards it on cancel', async () => {
   await waitFor(() => expect(setConsumer).toHaveBeenCalled());
   setConsumer.mock.calls[0][0]({ files: [{ getFile: async () => file }] });
   await screen.findByText('Opening');
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   await screen.findByText('Home');
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
   expect(create).not.toHaveBeenCalled();
 });
 

@@ -1,4 +1,6 @@
 {
+  "open": "Abrir en Folio",
+  "openFailed": "No se pudo abrir la aplicación. Revisa la configuración de enlaces del navegador.",
   "install": "Instalar Folio",
   "ios": "En Safari, pulsa Compartir y luego Añadir a pantalla de inicio.",
   "installFailed": "No se pudo abrir la ventana de instalación.",

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { useBeforeUnloadWarning } from '../../forms/draftStorage';
 import { api } from '../api';
 import { canEditContent } from '../auth/roles';
 import { NotFound } from '../routes/NotFound';
@@ -33,6 +34,7 @@ function ImportDialog({ fromFile, search }: { fromFile: boolean; search: string 
   const [failure, setFailure] = useState(false);
   const [busy, setBusy] = useState(false);
   const [invalid, setInvalid] = useState(false);
+  useBeforeUnloadWarning(!!incoming);
   const submission = useRef<ReturnType<typeof importedPage> | undefined>(undefined);
   const current = useRef(0);
   const { data, isError } = useQuery({ queryKey: ['spaces'], queryFn: api.listSpaces });

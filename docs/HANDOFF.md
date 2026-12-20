@@ -711,6 +711,22 @@ the same files.
 
 ### Offline
 
+The manifest requests `navigate-existing` for captured links. The server
+adds the absolute app identity for installed-app detection. A regular
+document tab can offer a second launch when the browser reports Folio
+installed. The request identifier travels in the URL fragment and is
+removed before routing. The installed window acknowledges only after
+loading the page and confirming access. Only an unchanged tab with one
+history entry tries to close. Browser policy can still prevent closing.
+Chromium 159 reused the window for links from another website but opened
+a second app window on repeat launches from the button. Check both paths,
+cancellation and disabled link capture in a disposable installed profile.
+
+An open offline reader schedules expiry at the next saved copy deadline.
+Losing edit access locks unsaved input for copying while read access lasts.
+The locked text is kept in the open reader only. Loss of read access,
+account change and expiry clear it.
+
 InstallItem holds the browser install event until a click. The sign-in screen and wiki routes
 show an install notice even without a sidebar. Dismissal hides the notice
 for seven days. The menu can still use a pending event. Check both a fresh

@@ -1,4 +1,5 @@
-import { getOfflineDocument, listOfflineDocuments, pruneExpiredOfflineDocuments, subscribeOfflineDocuments } from '../app/offline/savedDocuments';
+import { protectUnsavedText } from './actions';
+import { offlineOwner, savedForAccount, listOfflineDocuments, pruneExpiredOfflineDocuments, subscribeOfflineDocuments } from '../app/offline/savedDocuments';
 import { DEFAULT_UI_LANGUAGE } from '@shared/uiLanguage';
 import { bundlesFrom } from '../i18n/bundles';
 import { parseDocumentPath, renderReader, type Labels } from './view';
@@ -24,10 +25,22 @@ if (location.pathname !== '/' && !location.pathname.startsWith('/s/')) {
   home.textContent = labels.open;
   root.append(home);
 } else {
-  const editing = () => !!root.querySelector('textarea:not([readonly])');
+  const editing = () => root.querySelector<HTMLTextAreaElement>('textarea[data-editing]');
+  let readerAccount: string | null = null;
+  let expiryTimer: number | undefined;
+  function checkExpiry() {
+    return pruneExpiredOfflineDocuments(Date.now(), (deadline) => {
+      window.clearTimeout(expiryTimer);
+      if (!Number.isFinite(deadline)) return;
+      expiryTimer = window.setTimeout(() => {
+        void checkExpiry().catch(clear);
+      }, Math.min(2_147_483_647, Math.max(0, deadline - Date.now())));
+    });
+  }
   let generation = 0;
   let readingOffline = false;
   function clear() {
+    window.clearTimeout(expiryTimer);
     generation++;
     readingOffline = false;
     root.replaceChildren();
@@ -38,13 +51,18 @@ if (location.pathname !== '/' && !location.pathname.startsWith('/s/')) {
     const current = generation;
     try {
       // Copies not re-verified online within the session lifetime are gone for good.
-      await pruneExpiredOfflineDocuments();
+      await checkExpiry();
+      const account = await offlineOwner();
+      if (current !== generation) return;
+      readerAccount = account;
       const address = parseDocumentPath(location.pathname.replace(/\/$/, ''));
       let content;
-      if (address) content = await getOfflineDocument(address.space, address.id);
-      else {
+      if (address) {
+        const doc = account ? await savedForAccount(account, address.id) : undefined;
+        if (doc?.space === address.space) content = doc;
+      } else {
         const space = location.pathname.split('/')[2];
-        const library = await listOfflineDocuments();
+        const library = account ? await listOfflineDocuments(account) : [];
         content = space ? library.filter((item) => item.space === decodeURIComponent(space)) : library;
       }
       if (current === generation) renderReader(root, content, labels, lang);
@@ -75,9 +93,15 @@ if (location.pathname !== '/' && !location.pathname.startsWith('/s/')) {
   }
   subscribeOfflineDocuments(async () => {
     if (!readingOffline) return;
-    if (editing()) {
+    const input = editing();
+    if (input) {
       const address = parseDocumentPath(location.pathname.replace(/\/$/, ''));
-      if (address && (await getOfflineDocument(address.space, address.id))?.editable) return;
+      const doc = address && readerAccount ? await savedForAccount(readerAccount, address.id).catch(() => undefined) : undefined;
+      if (editing() !== input) return;
+      if (doc && doc.space === address?.space) {
+        if (!doc.editable || doc.conflict) protectUnsavedText(input, labels);
+        return;
+      }
     }
     if (document.hidden) clear();
     else void refresh();
@@ -96,7 +120,7 @@ if (location.pathname !== '/' && !location.pathname.startsWith('/s/')) {
     if (document.hidden) {
       if (!editing()) clear();
     } else {
-      void pruneExpiredOfflineDocuments().then(resume);
+      void checkExpiry().then(resume).catch(clear);
     }
   });
   window.setInterval(() => { void canReachServer().then((reachable) => { if (reachable) reconnect(); }); }, 30_000);

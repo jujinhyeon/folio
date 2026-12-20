@@ -56,7 +56,7 @@ import { ensureAskpassScript } from './gitCredentials.js';
 import { startPeriodicFetchForAllSpaces, stopAllPeriodicFetch, flushAllPendingSyncs } from './gitSync.js';
 import { stopGitTreeCache } from './gitTree.js';
 import { shouldServeSpaFallback, spaStaticOptions } from './spaFallback.js';
-import { registerPwaKillSwitch } from './pwa.js';
+import { appManifest, registerPwaKillSwitch } from './pwa.js';
 import { matchShareRoute, renderShareIndexHtml } from './shareMeta.js';
 import { renderIndexHtml } from './pageMeta.js';
 import { appShellFramingCsp } from './appFraming.js';
@@ -293,6 +293,11 @@ async function main(): Promise<void> {
       if (framingCsp) reply.header('Content-Security-Policy', framingCsp);
       return reply.status(head?.status ?? 200).header('Cache-Control', 'no-cache').type('text/html; charset=utf-8').send(html);
     });
+    const manifest = fs.readFileSync(path.join(distRoot, 'manifest.webmanifest'), 'utf8');
+    app.get('/manifest.webmanifest', (request, reply) => reply
+      .type('application/manifest+json')
+      .header('Cache-Control', 'no-cache')
+      .send(appManifest(manifest, publicUrlOrOrigin(originOf(request)))));
     await app.register(fastifyStatic, spaStaticOptions(distRoot));
     spaFallbackRoot = distRoot;
   }

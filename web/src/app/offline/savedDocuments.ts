@@ -182,8 +182,8 @@ export async function markOfflineDocumentVerified(accountId: string, id: string,
  * have ended or the access been withdrawn while the device stayed offline, and nothing else
  * would ever remove them. Returns how many were deleted.
  */
-export async function pruneExpiredOfflineDocuments(now = Date.now()): Promise<number> {
-  const result = { removed: 0 };
+export async function pruneExpiredOfflineDocuments(now = Date.now(), onDeadline?: (deadline: number) => void): Promise<number> {
+  const result = { removed: 0, deadline: Infinity };
   await withAccount('readwrite', (owner, account, docs) => {
     if (!owner) return result;
     const ttl = account.get(SESSION_TTL_KEY);
@@ -198,12 +198,13 @@ export async function pruneExpiredOfflineDocuments(now = Date.now()): Promise<nu
         if (now - stamp >= lifetime) {
           cursor.delete();
           result.removed++;
-        }
+        } else result.deadline = Math.min(result.deadline, stamp + lifetime);
         cursor.continue();
       };
     };
     return result;
   });
+  onDeadline?.(result.deadline);
   if (result.removed) changed();
   return result.removed;
 }

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest';
+import { protectUnsavedText } from './actions';
 import { parseDocumentPath, renderReader } from './view';
 import en from './i18n/en.json';
 
@@ -50,4 +51,24 @@ it('offers Markdown editing only with edit permission, a revision and no conflic
   renderReader(root, { ...note, revision: 'base', editable: true, draft: 'local', conflict: true }, en, 'en');
   expect(root.querySelector('.actions button')).toBeNull();
   expect(root.textContent).toContain(en.conflict);
+});
+
+it('keeps unsaved input available to copy when a reader loses edit access', () => {
+  const root = document.createElement('main');
+  renderReader(root, { ...note, revision: 'base', editable: true }, en, 'en');
+  root.querySelector<HTMLButtonElement>('.actions button')!.click();
+  const input = root.querySelector('textarea')!;
+  input.value = 'Unsaved text';
+  protectUnsavedText(input, en);
+  expect(input.readOnly).toBe(true);
+  expect(input.value).toBe('Unsaved text');
+  expect(root.querySelector('.actions button')).toBeNull();
+  expect(root.textContent).toContain(en.conflict);
+});
+
+it('shows the saved draft for copying after a downgrade even without a conflict flag', () => {
+  const root = document.createElement('main');
+  renderReader(root, { ...note, editable: false, draft: 'Saved draft' }, en, 'en');
+  expect(root.querySelector('textarea')?.value).toBe('Saved draft');
+  expect(root.textContent).not.toContain(en.pending);
 });

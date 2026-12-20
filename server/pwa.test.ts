@@ -1,7 +1,8 @@
+import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { PWA_KILL_WORKER, pwaEnabled, registerPwaKillSwitch } from './pwa.js';
+import { appManifest, PWA_KILL_WORKER, pwaEnabled, registerPwaKillSwitch } from './pwa.js';
 import { renderIndexHtml } from './pageMeta.js';
 
 const BUILT_INDEX = `<!doctype html>
@@ -22,6 +23,16 @@ afterEach(() => {
 });
 
 describe('FOLIO_PWA', () => {
+  it('associates the wiki origin with its installed app and reuses the active window', () => {
+    const source = readFileSync(new URL('../web/public/manifest.webmanifest', import.meta.url), 'utf8');
+    expect(appManifest(source, 'https://wiki.example.com')).toMatchObject({
+      scope: '/', launch_handler: { client_mode: 'navigate-existing' },
+      related_applications: [{ platform: 'webapp', id: 'https://wiki.example.com/', url: 'https://wiki.example.com/manifest.webmanifest' }],
+    });
+    process.env.FOLIO_PWA = 'off';
+    expect(appManifest(source, 'https://wiki.example.com').related_applications).toBeUndefined();
+  });
+
   it('is on unless set to off', () => {
     expect(pwaEnabled()).toBe(true);
     process.env.FOLIO_PWA = '1';

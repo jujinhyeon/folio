@@ -1,3 +1,4 @@
+import { confirmAppLink } from '../installed/openApp';
 import { useEffect, useState, useRef } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -157,6 +158,9 @@ export function PageContent({ id, embedded = false, startInEditMode = false }: P
     retry: false,
   });
   const pageRole = roleQuery.data?.role;
+  useEffect(() => {
+    if (!embedded && !isError && data?.id === id && pageRole && !roleQuery.isError) confirmAppLink();
+  }, [embedded, isError, data, id, pageRole, roleQuery.isError]);
   const role = pageRole === undefined || canEditContent(pageRole ?? undefined) ? spaceRole : (pageRole ?? undefined);
   const editable = data?.kind === 'doc' && !isLocalPage ? canEditContent(pageRole ?? undefined) : canEditContent(role);
   // The icon and the cover are written through the REST API — not available

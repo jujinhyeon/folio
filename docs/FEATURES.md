@@ -540,6 +540,13 @@ drafts too. The live editor keeps its own queue of pending edits.
 When your browser offers installation, select **Install Folio** in the
 notice or the account menu. Closing the notice hides it for seven days.
 On iPhone or iPad, follow the Safari instructions in the notice.
+If your browser opens a document link in the installed app, Folio requests
+the most recently used app window. When a link opens in a browser tab
+instead, supported browsers can show **Open in Folio**. The tab can close
+once the app has opened the document. Tabs with previous pages stay open.
+Your browser controls which links open in the app. The button can open a
+second app window even when the browser reuses a window for other links.
+
 App shortcuts open Markdown import and the comparison list on this device. Open a UTF-8 Markdown file of up
 to 4 MiB or share text and a link to Folio. Choose a writable space and
 confirm creation. These imports require a connection. Links of the form

@@ -173,7 +173,7 @@ function AppRoutes() {
 
   return (
     <>
-      <InstallNotice />
+      <InstallNotice path={location.pathname} />
       <AuthProvider>
         <AuthenticatedRoutes />
       </AuthProvider>

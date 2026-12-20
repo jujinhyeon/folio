@@ -9,15 +9,28 @@ function button(label: string, run: () => void) {
   return action;
 }
 
+export function protectUnsavedText(input: HTMLTextAreaElement, labels: Labels) {
+  const page = input.closest('.page');
+  if (!page || input.readOnly) return;
+  input.readOnly = true;
+  input.setAttribute('aria-label', labels.conflict);
+  input.onfocus = () => input.select();
+  page.querySelector('.actions')?.replaceChildren();
+  const status = page.querySelector('[role=status]');
+  if (status) status.textContent = labels.conflict;
+}
+
 export function documentActions(page: HTMLElement, doc: SavedDocument, labels: Labels) {
   const actions = document.createElement('div');
   actions.className = 'actions';
   const message = document.createElement('p');
   message.role = 'status';
-  message.textContent = doc.conflict ? labels.conflict : doc.draft !== undefined ? labels.pending : '';
+  const blocked = doc.conflict || (doc.draft !== undefined && (!doc.editable || !doc.revision));
+  message.textContent = blocked ? labels.conflict : doc.draft !== undefined ? labels.pending : '';
   if (doc.editable && doc.revision && !doc.conflict) {
     const edit = button(labels.edit, () => {
       const input = document.createElement('textarea');
+      input.dataset.editing = 'true';
       input.setAttribute('aria-label', labels.edit);
       input.value = doc.draft ?? doc.markdown;
       const cancel = button(labels.cancel, () => {
@@ -46,7 +59,7 @@ export function documentActions(page: HTMLElement, doc: SavedDocument, labels: L
     actions.append(edit);
   }
   page.append(actions, message);
-  if (doc.conflict && doc.draft !== undefined) {
+  if (blocked && doc.draft !== undefined) {
     const draft = document.createElement('textarea');
     draft.readOnly = true;
     draft.setAttribute('aria-label', labels.conflict);

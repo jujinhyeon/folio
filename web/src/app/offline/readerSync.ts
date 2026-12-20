@@ -97,8 +97,8 @@ export async function refreshCopy(account: string, id: string, role: SpaceRole, 
   if (!doc || signal?.aborted) return;
   const url = '/api/pages/' + encodeURIComponent(id);
   let editable = canWriteOffline(role);
-  if (!editable && doc.editable) {
-    if (!await replaceSavedDocument(account, doc, { ...doc, editable: false })) return;
+  if (!editable && (doc.editable || (doc.draft !== undefined && !doc.conflict))) {
+    if (!await replaceSavedDocument(account, doc, { ...doc, editable: false, conflict: doc.draft !== undefined })) return;
     doc = await savedForAccount(account, id);
     if (!doc) return;
   }

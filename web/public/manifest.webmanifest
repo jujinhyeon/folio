@@ -7,7 +7,7 @@
   "description": "Write and share documents, organize team spaces and keep selected pages available offline.",
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone"],
-  "launch_handler": { "client_mode": "navigate-new" },
+  "launch_handler": { "client_mode": "navigate-existing" },
   "shortcuts": [
     { "name": "Import Markdown", "url": "/open-markdown" },
     { "name": "Compare pages", "url": "/compare?from=shortcut" }

@@ -151,3 +151,11 @@ it('keeps a saved file during an outage but drops a denied attachment', async ()
   expect(await read()).toEqual({ files: [old], incomplete: true });
   expect(await read()).toEqual({ files: [], incomplete: true });
 });
+
+it('blocks upload and marks a draft for recovery before a failed read-only refresh', async () => {
+  network.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  await expect(refreshCopy(account, doc.id, 'viewer')).rejects.toThrow();
+  expect(store.replaceSavedDocument).toHaveBeenCalledWith(account, doc,
+    expect.objectContaining({ editable: false, draft: 'local', conflict: true }));
+  expect(network.mock.calls.map(([, options]) => options.method)).toEqual(['GET']);
+});

@@ -44,3 +44,16 @@ export function registerPwaKillSwitch(app: FastifyInstance): void {
     .type('application/javascript; charset=utf-8')
     .send(PWA_KILL_WORKER));
 }
+
+export function appManifest(source: string, origin: string) {
+  const manifest = JSON.parse(source);
+  const base = new URL(origin);
+  if (pwaEnabled() && ['http:', 'https:'].includes(base.protocol)) {
+    manifest.related_applications = [{
+      platform: 'webapp',
+      id: new URL(manifest.id, base).href,
+      url: new URL('/manifest.webmanifest', base).href,
+    }];
+  }
+  return manifest;
+}

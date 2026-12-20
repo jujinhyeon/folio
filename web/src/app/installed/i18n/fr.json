@@ -1,4 +1,6 @@
 {
+  "open": "Ouvrir dans Folio",
+  "openFailed": "Impossible d’ouvrir l’application. Vérifiez les paramètres des liens du navigateur.",
   "install": "Installer Folio",
   "ios": "Dans Safari, touchez Partager, puis Sur l’écran d’accueil.",
   "installFailed": "Impossible d’ouvrir la fenêtre d’installation.",

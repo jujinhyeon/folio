@@ -122,7 +122,11 @@ describe('saved offline documents', () => {
       await window.readerStore.saveOfflineDocument('alice', { ...doc, id: 'legacy-new', savedAt: now - 5 }, ttl);
       await window.readerStore.saveOfflineDocument('alice', { ...doc, id: 'undated', savedAt: undefined as unknown as number }, ttl);
     }, document);
-    expect(await first.evaluate((at) => window.readerStore.pruneExpiredOfflineDocuments(at), now)).toBe(3);
+    expect(await first.evaluate(async (at) => {
+      let deadline = 0;
+      const removed = await window.readerStore.pruneExpiredOfflineDocuments(at, (time) => { deadline = time; });
+      return { removed, deadline };
+    }, now)).toEqual({ removed: 3, deadline: now - 5 + 30 * day });
     expect(await first.evaluate(() => window.readerStore.listOfflineDocuments())).toEqual([
       { id: 'fresh', space: 'notes', title: 'Reading list' }, { id: 'legacy-new', space: 'notes', title: 'Reading list' },
     ]);
