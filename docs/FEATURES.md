@@ -527,8 +527,10 @@ it manually. Discard the draft when you have finished. Signing out, switching
 accounts, losing read access or reaching the offline expiry removes local
 drafts too. The live editor keeps its own queue of pending edits.
 
-On supported devices, use the account menu to install Folio. App shortcuts
-open Markdown import and page comparison. Open a UTF-8 Markdown file of up
+When your browser offers installation, select **Install Folio** in the
+notice or the account menu. Closing the notice hides it for seven days.
+On iPhone or iPad, follow the Safari instructions in the notice.
+App shortcuts open Markdown import and the comparison list on this device. Open a UTF-8 Markdown file of up
 to 4 MiB or share text and a link to Folio. Choose a writable space and
 confirm creation. These imports require a connection. Links of the form
 `web+folio:/s/team/p/page` open the corresponding internal document.

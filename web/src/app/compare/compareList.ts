@@ -54,6 +54,10 @@ export function serializeCompareParam(refs: CompareRef[]): string {
   return refs.map(compareKey).join(',');
 }
 
+export function shortcutPath(params: URLSearchParams, items: CompareRef[]): string | undefined {
+  if (params.get('from') === 'shortcut' && !params.has('items')) return comparePath(items);
+}
+
 /** The compare view's address for a set of columns, in order (the leftmost is the base for highlighting). */
 export function comparePath(refs: CompareRef[]): string {
   return `/compare?items=${serializeCompareParam(refs)}`;

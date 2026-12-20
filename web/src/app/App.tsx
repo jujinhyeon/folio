@@ -40,6 +40,7 @@ import { ErrorBoundary } from './ui/ErrorBoundary';
 import { PageCrashed } from './routes/PageCrashed';
 import './i18n/register';
 import { pwaSwitchedOff } from './offline/sessionLifetime';
+import { InstallNotice } from './installed/InstallItem';
 import './installed/window.css';
 
 // The settings page carries the CodeMirror CSS/HTML modes and the CSS sanitizer; only space admins ever open it, so it is a chunk of its own
@@ -171,9 +172,12 @@ function AppRoutes() {
   }
 
   return (
-    <AuthProvider>
-      <AuthenticatedRoutes />
-    </AuthProvider>
+    <>
+      <InstallNotice />
+      <AuthProvider>
+        <AuthenticatedRoutes />
+      </AuthProvider>
+    </>
   );
 }
 

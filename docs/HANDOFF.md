@@ -698,6 +698,11 @@ the same files.
 
 ### Offline
 
+InstallItem holds the browser install event until a click. The sign-in screen and wiki routes
+show an install notice even without a sidebar. Dismissal hides the notice
+for seven days. The menu can still use a pending event. Check both a fresh
+browser profile and standalone mode when changing install behavior.
+
 The app shell and cold-start reader use the same saved theme and title bar colors. In system mode the browser selects a theme color with its media query.
 
 A page created offline gets its final id on the client and keeps its Yjs
@@ -713,10 +718,19 @@ to the reader. Private responses stay outside Cache Storage.
 Explicit saves put Markdown and limited same-origin attachments in an
 account-scoped IndexedDB store. The reader accepts drafts only for writable
 copies. On reconnect, readerSync checks the role and submits the original
-body revision and account header. A revision conflict or loss of write access
+body revision and account header. If the saved base still matches the server
+after normalizing line endings and a final newline, the client can retry once
+with the new revision. A competing change or loss of write access
 keeps the draft for copying while read access lasts. Logout, account changes,
 revocation, expiry and disabling the PWA can remove these drafts. The Yjs
-queue remains separate. Background and periodic sync are optional.
+queue remains separate. Background and periodic sync are optional. The
+next access check for a readable saved page retries missing periodic
+registration, including after a user installs the app.
+
+The worker uses the worker export condition for Markdown parsing. Test its
+built bundle without a DOM. Incomplete page responses leave saved data alone.
+A temporary attachment outage can keep the last copy of a linked file.
+An access denial drops that file.
 
 Migration 072 stores encrypted push credentials and session subscriptions.
 Web Push needs an HTTPS PUBLIC_URL and FOLIO_SECRET. Notifications carry

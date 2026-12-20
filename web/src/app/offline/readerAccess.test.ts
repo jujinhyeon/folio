@@ -65,6 +65,20 @@ describe('offline reading access', () => {
     expect(store.clearOfflineReaderAccount).not.toHaveBeenCalled();
   });
 
+  it('retries missing periodic registration after a saved document regains access', async () => {
+    const register = vi.fn();
+    const getTags = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce(['folio-refresh']);
+    const registration = { periodicSync: { register, getTags } };
+    vi.stubGlobal('navigator', { serviceWorker: { getRegistration: async () => registration } });
+    vi.mocked(store.listOfflineDocumentIds).mockResolvedValue(['one', 'two']);
+    vi.spyOn(api, 'getMyPageRole').mockResolvedValue({ role: 'viewer' });
+    await verifyOfflineDocuments(account, new AbortController().signal);
+    expect(register).toHaveBeenCalledOnce();
+    await verifyOfflineDocuments(account, new AbortController().signal);
+    expect(getTags).toHaveBeenCalledTimes(2);
+    expect(register).toHaveBeenCalledOnce();
+  });
+
   it('ends verification at a confirmed loss of session', async () => {
     vi.mocked(store.listOfflineDocumentIds).mockResolvedValue(['one', 'two']);
     const roles = vi.spyOn(api, 'getMyPageRole').mockRejectedValue(new ApiError(401, 'signed out'));

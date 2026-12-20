@@ -10,7 +10,7 @@
   "launch_handler": { "client_mode": "navigate-new" },
   "shortcuts": [
     { "name": "Import Markdown", "url": "/open-markdown" },
-    { "name": "Compare pages", "url": "/compare" }
+    { "name": "Compare pages", "url": "/compare?from=shortcut" }
   ],
   "share_target": {
     "action": "/capture",

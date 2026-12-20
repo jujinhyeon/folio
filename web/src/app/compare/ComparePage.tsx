@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Link as LinkIcon, RefreshCw } from 'lucide-react';
@@ -9,7 +9,7 @@ import { useToast } from '../ui/Toast';
 import { fetchPage } from '../routes/PageContent';
 import { CompareColumn } from './CompareColumn';
 import { useCompare } from './compareContext';
-import { comparePath, parseCompareParam, type CompareRef } from './compareList';
+import { comparePath, parseCompareParam, shortcutPath, type CompareRef } from './compareList';
 import { useScrollSync } from './scrollSync';
 import { CompareZoomControl } from './CompareZoomControl';
 import { readStoredZoom, writeStoredZoom } from './compareZoom';
@@ -22,7 +22,7 @@ import '../i18n/register';
  *
  * The URL is the whole state of the view (columns and their order), so a link can be sent to anyone: each reader's
  * browser fetches every column with THEIR rights, and a column they cannot open shows the usual no-access /
- * not-found notice instead of breaking the view. The reader's own compare list (localStorage) only feeds the tray.
+ * not-found notice instead of breaking the view. Only the app shortcut uses the local tray to build a comparison URL.
  *
  * Outside the space shell on purpose: the columns come from any spaces, so there is no single space for a sidebar
  * to show. The leftmost column is the base the version columns are highlighted against.
@@ -82,6 +82,9 @@ export function ComparePage() {
       showToast(window.location.href);
     }
   }
+
+  const shortcut = shortcutPath(params, compare.items);
+  if (shortcut) return <Navigate replace to={shortcut} />;
 
   const goBack = () => (window.history.length > 1 ? navigate(-1) : navigate('/'));
 

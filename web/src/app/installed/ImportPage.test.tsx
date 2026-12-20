@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import * as Y from 'yjs';
@@ -8,7 +8,7 @@ import { api } from '../api';
 import { ToastProvider } from '../ui/Toast';
 import ImportPage from './ImportPage';
 import { captureShareLaunch, shareLaunch } from './shareLaunch';
-import { InstallItem } from './InstallItem';
+import { InstallItem, InstallNotice } from './InstallItem';
 import { protocolPage, readMarkdown } from './incoming';
 import i18next from 'i18next';
 
@@ -106,5 +106,50 @@ it('offers the installation event once in the user menu', () => {
   render(<ToastProvider><InstallItem close={() => {}} /></ToastProvider>);
   fireEvent.click(screen.getByRole('menuitem', { name: 'Install Folio' }));
   expect(prompt).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('menuitem')).toBeNull();
+});
+
+it('offers installation without opening the menu and consumes the prompt once', () => {
+  render(<ToastProvider><InstallNotice /><InstallItem close={() => {}} /></ToastProvider>);
+  const prompt = vi.fn(async () => ({ outcome: 'accepted' }));
+  fireEvent(window, Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt }));
+  expect(prompt).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Install Folio' }));
+  expect(prompt).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('menuitem')).toBeNull();
+  expect(screen.queryByRole('complementary')).toBeNull();
+});
+
+it('shows iOS instructions only outside the installed app', () => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('iPhone');
+  const { unmount } = render(<ToastProvider><InstallNotice /></ToastProvider>);
+  expect(screen.getByText(/Add to Home Screen/)).toBeTruthy();
+  unmount();
+  vi.stubGlobal('navigator', { userAgent: 'iPhone', standalone: true });
+  render(<ToastProvider><InstallNotice /></ToastProvider>);
+  expect(screen.queryByRole('complementary')).toBeNull();
+});
+
+it('withdraws a pending offer when another window launches the installed app', () => {
+  window.dispatchEvent(Object.assign(new Event('beforeinstallprompt'), { prompt: vi.fn() }));
+  render(<ToastProvider><InstallNotice /></ToastProvider>);
+  expect(screen.getByRole('complementary')).toBeTruthy();
+  fireEvent(window, new StorageEvent('storage', { key: 'folio:app-installed', newValue: '1' }));
+  expect(screen.queryByRole('complementary')).toBeNull();
+});
+
+it('keeps the menu available after dismissal until installation completes', () => {
+  const prompt = vi.fn();
+  const event = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt });
+  window.dispatchEvent(event);
+  const tree = <ToastProvider><InstallNotice /><InstallItem close={() => {}} /></ToastProvider>;
+  const { unmount } = render(tree);
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  unmount();
+  render(tree);
+  expect(screen.queryByRole('complementary')).toBeNull();
+  expect(screen.getByRole('menuitem', { name: 'Install Folio' })).toBeTruthy();
+  expect(prompt).not.toHaveBeenCalled();
+  act(() => { window.dispatchEvent(new Event('appinstalled')); });
   expect(screen.queryByRole('menuitem')).toBeNull();
 });

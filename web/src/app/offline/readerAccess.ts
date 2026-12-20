@@ -23,7 +23,7 @@ export async function saveDocumentForOfflineReading(account: string, id: string,
       await removeOfflineDocument(account, id);
       throw new Error('Access to this document ended.');
     }
-    const files = await collectFiles(account, page.markdown);
+    const files = await collectFiles(account, page.markdown, undefined, page);
     const now = Date.now();
     await saveOfflineDocument(account, {
       id, space, title: page.title, markdown: page.markdown, savedAt: now, verifiedAt: now,
@@ -39,13 +39,20 @@ export async function saveDocumentForOfflineReading(account: string, id: string,
 /** The role endpoint also returns a successful response with role=null when access was withdrawn. */
 export async function verifyOfflineDocuments(account: string, signal: AbortSignal): Promise<void> {
   const ids = await listOfflineDocumentIds(account);
+  let requestedRefresh = false;
   for (const id of ids) {
     if (signal.aborted) return;
     try {
       const access = await api.getMyPageRole(id, account, signal);
       if (signal.aborted) return;
       if (access?.role === null) await removeOfflineDocument(account, id);
-      else if (access?.role) await refreshCopy(account, id, access.offlineWrite ? access.role : 'viewer', signal);
+      else if (access?.role) {
+        if (!requestedRefresh) {
+          requestedRefresh = true;
+          void scheduleCopySync(true);
+        }
+        await refreshCopy(account, id, access.offlineWrite ? access.role : 'viewer', signal);
+      }
     } catch (error) {
       if (signal.aborted) return;
       await forgetDeniedDocument(account, id, error);

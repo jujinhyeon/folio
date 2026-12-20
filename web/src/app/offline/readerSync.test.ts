@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as store from './savedDocuments';
-import { attachmentPaths, collectFiles, refreshCopy, scheduleCopySync, syncSavedCopies } from './readerSync';
+import { attachmentPaths } from './readerAttachments';
+import { collectFiles, refreshCopy, scheduleCopySync, syncSavedCopies } from './readerSync';
 
 vi.mock('./savedDocuments', () => ({
   clearOfflineReaderAccount: vi.fn(), removeOfflineDocument: vi.fn(), replaceSavedDocument: vi.fn(),
@@ -98,4 +99,55 @@ it('does not erase other drafts if a page moved during a write', async () => {
   await expect(refreshCopy(account, doc.id, 'editor')).rejects.toThrow();
   expect(store.clearOfflineReaderAccount).not.toHaveBeenCalled();
   expect(store.removeOfflineDocument).not.toHaveBeenCalled();
+});
+
+it('retries once if the live editor only changed the file line endings', async () => {
+  network.mockResolvedValueOnce(Response.json({ code: 'revision_conflict' }, { status: 409, headers }))
+    .mockResolvedValueOnce(Response.json({ ...server, markdown: 'before\r\n' }, { headers }))
+    .mockResolvedValueOnce(Response.json({}, { headers }))
+    .mockResolvedValueOnce(Response.json({ ...server, markdown: 'local\n', bodyRevision: 'saved' }, { headers }));
+  await refreshCopy(account, doc.id, 'editor');
+  expect(network.mock.calls[2][1].body).toBe(JSON.stringify({ markdown: 'local', baseRevision: 'new' }));
+  const next = vi.mocked(store.replaceSavedDocument).mock.calls[0][2];
+  expect(next.revision).toBe('saved');
+  expect(next.draft).toBeUndefined();
+});
+
+it('preserves the draft if another writer wins the retry', async () => {
+  for (const markdown of ['before\n', 'concurrent']) {
+    network.mockResolvedValueOnce(Response.json({ code: 'revision_conflict' }, { status: 409, headers }))
+      .mockResolvedValueOnce(Response.json({ ...server, markdown }, { headers }));
+  }
+  await refreshCopy(account, doc.id, 'editor');
+  expect(network).toHaveBeenCalledTimes(4);
+  expect(store.replaceSavedDocument).toHaveBeenCalledWith(account, doc,
+    expect.objectContaining({ conflict: true, draft: 'local', markdown: 'concurrent' }));
+});
+
+it('keeps the saved copy and draft on an incomplete success response', async () => {
+  network.mockResolvedValueOnce(Response.json({}, { headers }))
+    .mockResolvedValueOnce(Response.json({ ...server, bodyRevision: null }, { headers }));
+  await expect(refreshCopy(account, doc.id, 'editor')).rejects.toThrow('Invalid offline document');
+  expect(store.removeOfflineDocument).not.toHaveBeenCalled();
+  expect(store.replaceSavedDocument).not.toHaveBeenCalled();
+});
+
+it('resolves Markdown attachment links and ignores code, page links and other spaces', () => {
+  const path = '/a/' + 'a'.repeat(64) + '/Report%20(1).pdf';
+  const body = [
+    '[report](' + path + ' "Title")', '![diagram][ref]', '[guide](guide.md)',
+    '[external](https://other.example.com/files/team/other.png)', '[other](/files/other/file)',
+    '`[inline](/files/team/example)`', '', '[ref]: <../assets/plan 1.png>',
+  ].join('\n');
+  expect(attachmentPaths(body, { id: 'one', space: 'team', path: 'guide/index.md' }))
+    .toEqual([path, '/files/team/assets/plan%201.png']);
+});
+
+it('keeps a saved file during an outage but drops a denied attachment', async () => {
+  const old = { name: 'file', path: '/files/team/file', data: new Blob(['sample']) };
+  network.mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(new Response(null, { status: 403 }));
+  const read = () => collectFiles(account, '[link](/files/team/file)', undefined, { ...server, path: 'index.md' }, [old]);
+  expect(await read()).toEqual({ files: [old], incomplete: true });
+  expect(await read()).toEqual({ files: [], incomplete: true });
 });

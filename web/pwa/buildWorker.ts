@@ -41,6 +41,7 @@ export function offlineReaderWorker(): Plugin {
         }
         const background = await build({
           configFile: false, publicDir: false, logLevel: 'silent',
+          resolve: { conditions: ['worker', 'module', 'browser', 'production'] },
           build: {
             write: false, target: 'es2022',
             lib: { entry: fileURLToPath(new URL('./background.ts', import.meta.url)), name: 'FolioBackground', formats: ['iife'] },

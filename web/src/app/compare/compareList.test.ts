@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_COMPARE, addCompareItem, comparePath, parseCompareParam, parseStoredList, type CompareItem } from './compareList';
+import { MAX_COMPARE, addCompareItem, comparePath, parseCompareParam, parseStoredList, shortcutPath, type CompareItem } from './compareList';
 
 const item = (pageId: string, sha?: string): CompareItem => ({ pageId, sha, space: 'docs', title: pageId });
 
 describe('compare list', () => {
+  it('uses the stored list only for a shortcut without explicit columns', () => {
+    const items = [item('one'), item('two', 'abcdef1')];
+    expect(shortcutPath(new URLSearchParams('from=shortcut'), items)).toBe('/compare?items=one,two@abcdef1');
+    expect(shortcutPath(new URLSearchParams('from=shortcut&items=shared'), items)).toBeUndefined();
+    expect(shortcutPath(new URLSearchParams(), items)).toBeUndefined();
+  });
+
   it('round-trips the URL param and drops garbage, duplicates and extras', () => {
     expect(parseCompareParam('01ABC,01ABC@3a4f9c1')).toEqual([{ pageId: '01ABC' }, { pageId: '01ABC', sha: '3a4f9c1' }]);
     expect(comparePath(parseCompareParam('01ABC,01ABC@3a4f9c1'))).toBe('/compare?items=01ABC,01ABC@3a4f9c1');
