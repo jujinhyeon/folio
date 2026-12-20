@@ -13,6 +13,7 @@ import type { EditorState } from '@codemirror/state';
 import { languages } from '@codemirror/language-data';
 import {
   BLOCK_ITEMS,
+  blockSection,
   insertBlockOutsideContainer,
   literalBlockEnd,
   isBlockItem,
@@ -107,6 +108,7 @@ function applyBlockNewLine(item: BlockItem): Completion['apply'] {
 function blockOptions(applyFor: (item: BlockItem) => Completion['apply']): FolioCompletion[] {
   return BLOCK_ITEMS.map((item, index) => ({
     label: matchText(item),
+    section: blockSection(item.id),
     displayLabel: t(`slash.${item.id}.name`),
     apply: applyFor(item),
     boost: BLOCK_ITEMS.length - index - (item.demote ?? 0),
@@ -183,9 +185,9 @@ export function slashMenu(context: CompletionContext): CompletionResult | null {
   if (ctx.pageId && !ctx.shareToken && !(line.number === 1 && /^# /.test(line.text)) && isLive(context.state) && !context.state.readOnly &&
       context.state.field(subpage, false) === null &&
       [name.toLowerCase(), 'page', 'subpage'].some(label => label.startsWith(query))) {
-    const index = query ? 0 : options.findIndex(option => option.folio?.icon === 'sitemap');
-    options.splice(Math.max(0, index), 0, {
-      label: name, folio: { icon: 'page', description: t('block.create') },
+    const index = query ? 0 : 1;
+    options.splice(index, 0, {
+      label: name, section: query ? undefined : blockSection('page'), folio: { icon: 'page', description: t('block.create') },
       apply: (view, _option, from, to) => askForTitle(view, from - 1, to),
     });
   }
@@ -221,6 +223,7 @@ export function rankBlockOptions(
 ): FolioCompletion[] {
   const options = blockOptions(applyFor);
   if (!query) return options;
+  for (const option of options) delete option.section;
   const needle = query.toLowerCase();
   const ranked: { option: FolioCompletion; rank: number; index: number }[] = [];
   options.forEach((option, index) => {
@@ -346,7 +349,7 @@ export function folioTooltipClass(state: EditorState): string {
   if (wiki) open.push({ from: wiki.from, cls: 'cm-folio-pages' });
   if (emoji) open.push({ from: emoji.from, cls: 'cm-folio-emoji' });
   if (mention) open.push({ from: mention.at, cls: 'cm-folio-mentions' });
-  if (open.length === 0) return 'cm-folio-completions';
+  if (open.length === 0) return 'cm-folio-completions cm-folio-blocks';
 
   const closest = open.reduce((best, item) => (item.from >= best.from ? item : best));
   return `cm-folio-completions ${closest.cls}`;

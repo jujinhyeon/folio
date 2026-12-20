@@ -329,13 +329,13 @@ const insertToggle = siblingCallout(() => lines(`> [!toggle]- \${${t('slash.expa
 const insertMermaid = quotableSnippet(() => lines('```mermaid', t('slash.mermaid.code'), '```', ''));
 
 export const BLOCK_ITEMS: readonly BlockItem[] = [
+  { id: 'text', aliases: 'text paragraph', hint: '', icon: 'text', linePrefix: '', insert: snippetInsert('${}') },
+  { id: 'task', aliases: 'task todo checklist check', hint: '- [ ] …', icon: 'checklist', linePrefix: '- [ ] ', insert: snippetInsert('- [ ] ${}') },
   { id: 'heading1', aliases: 'heading h1', hint: '# …', icon: 'heading', badge: '1', linePrefix: '# ', insert: snippetInsert('# ${}') },
   { id: 'heading2', aliases: 'heading h2', hint: '## …', icon: 'heading', badge: '2', linePrefix: '## ', insert: snippetInsert('## ${}') },
   { id: 'heading3', aliases: 'heading h3', hint: '### …', icon: 'heading', badge: '3', linePrefix: '### ', insert: snippetInsert('### ${}') },
-  { id: 'text', aliases: 'text paragraph', hint: '', icon: 'text', linePrefix: '', insert: snippetInsert('${}') },
   { id: 'list', aliases: 'list bullet ul', hint: '- …', icon: 'list', linePrefix: '- ', insert: snippetInsert('- ${}') },
   { id: 'ordered', aliases: 'ordered list ol numbered', hint: '1. …', icon: 'listOrdered', linePrefix: '1. ', insert: snippetInsert('1. ${}') },
-  { id: 'task', aliases: 'task todo checklist check', hint: '- [ ] …', icon: 'checklist', linePrefix: '- [ ] ', insert: snippetInsert('- [ ] ${}') },
   { id: 'table', aliases: 'table grid', hint: '| … | … |', icon: 'table', inCallout: true, insert: insertTable },
   columnsItem(2),
   columnsItem(3),
@@ -360,6 +360,12 @@ export const BLOCK_ITEMS: readonly BlockItem[] = [
   { id: 'pagetree', aliases: 'pagetree tree children subpages', hint: '::pagetree', icon: 'sitemap', inCallout: true, insert: quotableSnippet(() => lines('::pagetree{depth=2}', '${}')) },
   { id: 'divider', aliases: 'divider hr line', hint: '---', icon: 'divider', inCallout: true, insert: quotableSnippet(() => lines('---', '${}')) },
 ];
+
+export function blockSection(id: string) {
+  return ['text', 'page', 'task', 'heading1', 'heading2', 'heading3', 'list', 'ordered'].includes(id)
+    ? { name: t('block.basic'), rank: 0 }
+    : { name: t('toolbar.more'), rank: 1 };
+}
 
 export const blockItemById = (id: string): BlockItem | undefined => BLOCK_ITEMS.find((item) => item.id === id);
 

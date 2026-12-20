@@ -165,7 +165,7 @@ describe('folioTooltipClass', () => {
   });
 
   it('leaves a plain block menu unqualified', () => {
-    expect(classAt('/tab')).toBe('cm-folio-completions');
+    expect(classAt('/tab')).toBe('cm-folio-completions cm-folio-blocks');
   });
 });
 
@@ -266,7 +266,6 @@ describe('search by a single character', () => {
   });
 
   it('an empty query returns the whole menu in its own order', () => {
-    expect(rankBlockOptions('').length).toBe(rankBlockOptions('').length);
-    expect(rankBlockOptions('')[0].displayLabel).toBe('Heading 1');
+    expect(rankBlockOptions('').slice(0, 3).map(item => item.displayLabel)).toEqual(['Plain text', 'Checklist', 'Heading 1']);
   });
 });

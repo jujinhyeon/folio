@@ -13,6 +13,8 @@
     "stale": "El original cambió. Copia los cambios antes de cerrar.",
     "unlinked": "Se creó la página. No se pudo insertar el enlace.",
 
+    "basic": "Bloques básicos",
+    "insert": "Insertar bloque",
     "menu": "Menú del bloque",
     "convert": "Convertir en",
     "duplicate": "Duplicar",

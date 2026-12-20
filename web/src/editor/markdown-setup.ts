@@ -241,7 +241,14 @@ export function markdownEditorExtensions(): Extension {
     tooltips(
       typeof document === 'undefined'
         ? { position: 'fixed' }
-        : { position: 'fixed', parent: document.body },
+        : {
+            position: 'fixed',
+            parent: document.body,
+            tooltipSpace(view) {
+              const root = view.dom.ownerDocument.documentElement;
+              return { top: 0, left: 8, right: root.clientWidth - 8, bottom: root.clientHeight };
+            },
+          },
     ),
     emojiClosingColon(),
     // Round 21: the floating bar over a selection, plus Mod+B/I/U/Shift+X/E.

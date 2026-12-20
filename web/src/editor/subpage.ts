@@ -11,6 +11,7 @@ interface Request {
   from: number;
   to: number;
   pageId: string;
+  spacing?: { before: string; after: string };
   create: Tooltip['create'];
   pending: boolean;
 }
@@ -38,10 +39,10 @@ function canCreate(view: EditorView): boolean {
   return isLive(state) && !state.readOnly && state.facet(EditorView.editable) && !context.shareToken && !!context.pageId;
 }
 
-export function askForTitle(view: EditorView, from: number, to: number) {
+export function askForTitle(view: EditorView, from: number, to: number, spacing?: Request['spacing']) {
   if (!canCreate(view) || view.state.field(subpage)?.pending) return;
   const { pageId } = view.state.facet(pageContextFacet);
-  const request: Request = { from, to, pageId, pending: false, create: editor => titleForm(editor, request) };
+  const request: Request = { from, to, pageId, spacing, pending: false, create: editor => titleForm(editor, request) };
   view.dispatch({ effects: setRequest.of(request) });
 }
 
@@ -102,7 +103,8 @@ async function createSubpage(view: EditorView, request: Request, title: string) 
     return;
   }
   clearPageIndex();
-  const insert = wikilinkMarkdown(ctx.pagePath, { ...created, kind: 'doc' });
+  const link = wikilinkMarkdown(ctx.pagePath, { ...created, kind: 'doc' });
+  const insert = target.spacing ? target.spacing.before + link + target.spacing.after : link;
   const follow = view.hasFocus && view.state.selection.main.empty && view.state.selection.main.head === target.to;
   view.dispatch({
     changes: { from: target.from, to: target.to, insert },

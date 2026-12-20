@@ -2,7 +2,10 @@ import { completionStatus } from '@codemirror/autocomplete';
 import { Prec, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, keymap, ViewPlugin, type Command, type ViewUpdate } from '@codemirror/view';
 import { copySyncedBlock, syncTarget } from './synced-paragraph';
-import { literalBlockEnd } from './block-commands';
+import { createIcon } from './icons';
+import { undoFacet } from './collab/undo';
+import { askForTitle, subpage } from './subpage';
+import { BLOCK_ITEMS, blockItemById, blockSection, literalBlockEnd, matchText, type BlockItem } from './block-commands';
 import { toggleField, toggleFoldAt } from './toggle-fold';
 import { blockAnchor } from './block-selection';
 import { isLive, pageContextFacet } from './live-preview';
@@ -108,27 +111,38 @@ function extendTo(range: BlockRange, target: BlockRange): BlockRange | null {
 }
 
 class BlockControls {
+  private add = document.createElement('button');
   private handle = document.createElement('button');
   private guide = document.createElement('div');
+  private insertion?: { at: number; blank: boolean };
   private hovered: BlockRange | null = null;
   private menu?: MenuHandle;
   private gesture?: AbortController;
   private events = new AbortController();
 
   constructor(private view: EditorView) {
-    const { handle, guide } = this;
+    const { add, handle, guide } = this;
+    add.type = 'button';
+    add.tabIndex = -1;
+    add.className = 'folio-block-add';
+    add.setAttribute('aria-haspopup', 'menu');
+    add.appendChild(createIcon('plus'));
     handle.type = 'button';
     handle.tabIndex = -1;
     handle.className = 'folio-block-handle';
     handle.setAttribute('aria-haspopup', 'menu');
     guide.className = 'folio-block-guide';
-    handle.hidden = guide.hidden = true;
-    view.dom.append(handle, guide);
+    add.hidden = handle.hidden = guide.hidden = true;
+    view.dom.append(add, handle, guide);
     const { signal } = this.events;
     view.scrollDOM.addEventListener('mousemove', this.hover, { signal });
     view.scrollDOM.addEventListener('mousedown', this.margin, { capture: true, signal });
     view.dom.addEventListener('mouseleave', this.leave, { signal });
     view.scrollDOM.addEventListener('scroll', this.leave, { signal });
+    add.addEventListener('mousedown', event => event.preventDefault(), { signal });
+    add.addEventListener('click', () => {
+      if (this.insertion && enabled(view)) this.openInsert(this.insertion);
+    }, { signal });
     handle.addEventListener('mousedown', this.press, { signal });
     handle.addEventListener('click', event => {
       if (event.detail === 0 && this.hovered) this.open(this.hovered);
@@ -144,7 +158,8 @@ class BlockControls {
   private leave = () => {
     if (!this.gesture && !this.menu) {
       this.hovered = null;
-      this.handle.hidden = true;
+      this.insertion = undefined;
+      this.add.hidden = this.handle.hidden = true;
     }
   };
 
@@ -153,20 +168,44 @@ class BlockControls {
     const target = event.target as HTMLElement;
     if (target.closest('.folio-title-slot, .folio-editor__backlinks, input, textarea, [contenteditable=true]:not(.cm-content)')) return this.leave();
     const block = this.at(event.clientY);
-    if (!block) return this.leave();
-    if (this.hovered && bounds(this.hovered).from === bounds(block).from) return;
     const view = this.view;
+    const { state } = view;
+    const from = block ? bounds(block).from : view.lineBlockAtHeight(event.clientY - view.documentTop).from;
+    if (!block) {
+      const line = state.doc.lineAt(from);
+      if (line.length || line.number === 1 || literalBlockEnd(state, from) !== null) return this.leave();
+      const row = view.lineBlockAt(from);
+      if (event.clientY > view.documentTop + row.bottom || event.clientY < view.documentTop + row.top) return this.leave();
+    }
+    if (this.hovered && block && bounds(this.hovered).from === from) return;
+    if (!block && this.insertion?.blank && this.insertion.at === from) return;
     const box = view.dom.getBoundingClientRect();
     const content = view.contentDOM.getBoundingClientRect();
-    const line = view.lineBlockAt(bounds(block).from);
-    const y = view.documentTop + line.top;
+    const left = Math.max(0, content.left - box.left);
+    const y = this.anchor(from);
+    this.add.title = t('block.insert');
+    this.add.setAttribute('aria-label', this.add.title);
+    this.add.style.left = left - (block ? 22 : 0) + 'px';
+    this.add.hidden = !!block && (left < 22 || block.siblings !== pageBlocks(state));
+    this.insertion = this.add.hidden ? undefined : { at: block ? bounds(block).to : from, blank: !block };
     this.hovered = block;
     this.handle.title = t('block.menu');
     this.handle.setAttribute('aria-label', this.handle.title);
-    this.handle.style.left = Math.max(0, content.left - box.left) + 'px';
-    this.handle.style.top = Math.max(view.scrollDOM.getBoundingClientRect().top, y + Math.min(10, (line.height - 24) / 2)) - box.top + 'px';
-    this.handle.hidden = false;
+    this.handle.style.left = left + 'px';
+    this.add.style.top = this.handle.style.top = y - box.top + 'px';
+    this.handle.hidden = !block;
   };
+
+  private anchor(from: number): number {
+    const { view } = this;
+    const line = view.lineBlockAt(from);
+    const top = view.documentTop + line.top;
+    const marker = /^#{1,6}[ \t]+/.exec(view.state.doc.lineAt(from).text);
+    const rect = view.coordsAtPos(from + (marker?.[0].length ?? 0));
+    const center = rect && rect.bottom > rect.top && rect.bottom - rect.top < 64
+      ? (rect.top + rect.bottom) / 2 : top + Math.min(line.height, view.defaultLineHeight) / 2;
+    return Math.max(view.scrollDOM.getBoundingClientRect().top, center - 12);
+  }
 
   private margin = (event: MouseEvent) => {
     if (event.button || event.detail > 1 || event.altKey || event.metaKey || event.ctrlKey || !enabled(this.view)) return;
@@ -203,11 +242,25 @@ class BlockControls {
     const { signal } = this.gesture;
     let moved = false;
     let drop: Command | null = null;
+    let preview: HTMLElement | undefined;
     const movePointer = (e: MouseEvent) => {
       if (!moved && Math.hypot(e.clientX - event.clientX, e.clientY - event.clientY) < 4) return;
       e.preventDefault();
       if (!moved) {
         moved = true;
+        if (drag) {
+          const { node } = view.domAtPos(bounds(range).from);
+          const line = (node instanceof Element ? node : node.parentElement)?.closest('.cm-line');
+          const text = line?.textContent?.trim();
+          if (text) {
+            preview = document.createElement('div');
+            preview.className = 'folio-block-preview';
+            preview.setAttribute('aria-hidden', 'true');
+            preview.textContent = text.slice(0, 140);
+            view.dom.appendChild(preview);
+            signal.addEventListener('abort', () => preview?.remove(), { once: true });
+          }
+        }
         selectBlocks(view, range, range.first, false);
         view.focus();
       }
@@ -219,6 +272,10 @@ class BlockControls {
         const extended = extendTo(range, target);
         if (extended) selectBlocks(view, extended, range.first, false);
         return;
+      }
+      if (preview) {
+        preview.style.left = Math.min(e.clientX + 12, window.innerWidth - preview.offsetWidth - 8) + 'px';
+        preview.style.top = Math.min(e.clientY + 12, window.innerHeight - preview.offsetHeight - 8) + 'px';
       }
       const rect = view.scrollDOM.getBoundingClientRect();
       if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) return;
@@ -287,12 +344,56 @@ class BlockControls {
     this.guide.hidden = true;
   };
 
+  private openInsert({ at, blank }: { at: number; blank: boolean }) {
+    const { view } = this;
+    const { state } = view;
+    const { doc } = state;
+    const line = doc.lineAt(at);
+    const before = blank ? (doc.line(line.number - 1).length ? '\n' : '') : '\n\n';
+    const after = at < doc.length && doc.lineAt(at + 1).length ? '\n' : '';
+    const insert = (item: BlockItem) => {
+      if (!enabled(view) || view.state.doc !== doc) return;
+      const manager = state.facet(undoFacet)?.undoManager;
+      manager?.stopCapturing();
+      const pos = at + before.length;
+      view.dispatch({
+        changes: { from: at, insert: before + after }, selection: { anchor: pos },
+        scrollIntoView: true, userEvent: 'input.insert',
+      });
+      view.focus();
+      item.insert(view, pos, pos, null);
+      manager?.stopCapturing();
+    };
+    const items: MenuEntry[] = BLOCK_ITEMS.map(item => ({
+      label: t('slash.' + item.id + '.name'), icon: item.icon, badge: item.badge,
+      description: t('slash.' + item.id + '.description'), keywords: matchText(item), section: blockSection(item.id).name,
+      onSelect: () => insert(item),
+    }));
+    const ctx = state.facet(pageContextFacet);
+    if (ctx.pageId && !ctx.shareToken && state.field(subpage, false) === null) {
+      items.splice(1, 0, {
+        label: t('block.page'), icon: 'page', description: t('block.create'), keywords: 'page subpage',
+        onSelect: () => {
+          if (!enabled(view) || view.state.doc !== doc) return;
+          view.focus();
+          askForTitle(view, at, at, { before, after });
+        },
+      });
+    }
+    const rect = this.add.getBoundingClientRect();
+    this.menu = openMenu({
+      x: view.contentDOM.getBoundingClientRect().left + 24, y: rect.bottom + 5, flipY: rect.top,
+      variant: 'insert', ariaLabel: t('block.insert'), items, returnFocusTo: view.contentDOM,
+      onClose: () => { this.menu = undefined; this.leave(); },
+    });
+  }
+
   open(range: BlockRange, types = false): boolean {
     const { view } = this;
     if (!enabled(view)) return false;
     const { first, last, siblings } = range;
     const content = view.contentDOM.getBoundingClientRect();
-    const y = Math.max(view.scrollDOM.getBoundingClientRect().top, view.documentTop + view.lineBlockAt(siblings[first].from).top);
+    const y = this.anchor(siblings[first].from);
     selectBlocks(view, range, first, false);
     view.focus();
     const action = (fn: () => void) => () => {
@@ -303,7 +404,11 @@ class BlockControls {
     const entries: MenuEntry[] = [];
     if (types) {
       for (const type of conversions) {
-        entries.push({ label: t('slash.' + type + '.name'), onSelect: action(() => convertBlocks(view, range, type)) });
+        const item = blockItemById(type);
+        entries.push({
+          label: t('slash.' + type + '.name'), icon: item?.icon, badge: item?.badge,
+          onSelect: action(() => convertBlocks(view, range, type)),
+        });
       }
     } else {
       if (siblings.slice(first, last + 1).every(item => canConvert(view.state, item))) {
@@ -318,7 +423,8 @@ class BlockControls {
       entries.push('separator', { label: t('block.delete'), icon: 'trash', danger: true, onSelect: action(() => deleteBlocks(view, range)) });
     }
     this.menu = openMenu({
-      x: content.left + 22, y, ariaLabel: t(types ? 'block.convert' : 'block.menu'), items: entries,
+      x: content.left + 24, y: y + 29, flipY: y, variant: 'blocks',
+      ariaLabel: t(types ? 'block.convert' : 'block.menu'), items: entries,
       returnFocusTo: view.contentDOM, onClose: () => { this.menu = undefined; this.leave(); },
     });
     return true;
@@ -337,6 +443,7 @@ class BlockControls {
     this.cancel();
     this.events.abort();
     this.menu?.close();
+    this.add.remove();
     this.handle.remove();
     this.guide.remove();
   }

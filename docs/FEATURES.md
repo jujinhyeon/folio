@@ -48,6 +48,11 @@ the page margin. Dragging through text still selects text. Escape or Enter
 returns to editing. A list item includes its children. Shift+Enter inside
 a paragraph adds a Markdown hard break and keeps both lines in one block.
 
+Hover over an empty body line and click **+** to search for a block.
+When there is space beside the six dots, **+** also inserts a block below
+a top-level block and its children. Choose with the arrow keys and Enter.
+Escape closes the menu without changing the page.
+
 Hover over a block and click the six dots for actions, or press Cmd/Ctrl+/.
 Drag the dots to the insertion line to reorder siblings. Alt+Up/Down moves
 the current block, Cmd/Ctrl+Shift+Up/Down moves a block selection and

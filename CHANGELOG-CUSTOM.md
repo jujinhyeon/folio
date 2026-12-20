@@ -4,6 +4,7 @@ The fork now uses `main` for development and upstream merges. It includes upstre
 
 ## Unreleased
 
+- Live editing now aligns block controls with the first line of text. Use **+** to find and insert a block on an empty line or below a top-level block. Headings, lists, quotes and callouts have clearer spacing. The slash menu groups basic blocks first. The formatting bar leaves a gap beside the selection and prefers the space below the last paragraph.
 - Folio shows an installation offer on the sign-in screen and wiki pages, including those without an account menu. The comparison shortcut opens the saved list.
 - Offline sync now retries after a line-ending change. Incomplete refreshes preserve drafts. Offline saves recognize reference links, relative attachments and filenames with parentheses.
 

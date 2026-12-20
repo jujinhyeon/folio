@@ -265,10 +265,11 @@ describe('computeInlineSpecs', () => {
     expect(hidden(specs, src)).toEqual(['[']);
   });
 
-  it('styles blockquote and list markers without hiding them', () => {
+  it('folds quote prefixes only in live preview and keeps their line styles', () => {
     const src = '> quoted\n\n- item\n';
     const specs = inline(src);
-    expect(hidden(specs, src)).toEqual([]);
+    expect(hidden(specs, src)).toEqual(['> ']);
+    expect(hidden(inline(src, 0, false), src)).toEqual([]);
     expect(specs).toContainEqual({ kind: 'mark', from: 0, to: 1, cls: 'cm-md-quote-mark' });
     expect(specs).toContainEqual({ kind: 'line', pos: 0, cls: 'cm-md-quote' });
     expect(specs.some((s) => s.kind === 'mark' && s.cls === 'cm-md-list-mark')).toBe(true);
@@ -776,7 +777,7 @@ describe('callouts', () => {
     expect(specs.some((spec) => spec.kind === 'callout')).toBe(false);
     expect(specs.some((spec) => spec.kind === 'line' && spec.cls.startsWith('cm-md-callout'))).toBe(false);
     expect(specs).toContainEqual({ kind: 'line', pos: 7, cls: 'cm-md-quote' });
-    expect(hidden(specs, broken)).toEqual([]);
+    expect(hidden(specs, broken)).toEqual(['> ', '> ']);
   });
 
   it('rejects a marker that is not a marker: no brackets, glued text, empty or spaced type, not first', () => {

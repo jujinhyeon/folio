@@ -359,6 +359,14 @@ Other Markdown readers may show the spacing without the hierarchy.
 Paragraph lines separated by a parsed Markdown hard break stay together
 when selected or moved. Shift+Enter inserts two spaces and a newline.
 
+Live preview folds plain quote prefixes, emphasizes the page title and
+strikes through checked items. Source mode keeps quote markers visible.
+The gutter aligns with the first row of text. Empty body lines show an
+insert button. Top-level blocks show it next to the handle when there
+are 22 pixels of free space. The picker uses the same block commands
+as slash completion. Its query stays out of the document. A child page
+gets a separate line only after creation succeeds.
+
 `block-editing.ts` shares operations between shortcuts and the handle.
 `block-selection.ts` distinguishes a block selection from a text range so
 the preview keeps covered widgets folded and the floating text bar stays

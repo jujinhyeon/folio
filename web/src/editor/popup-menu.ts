@@ -8,11 +8,16 @@
  * menu positioned inside that box would be clipped the moment it reached past
  * an edge. Widths are clamped against `--folio-ed-popmax` in editor.css.
  */
+import { t } from './i18n';
 import { createIcon, type IconName } from './icons';
 
 export interface MenuItem {
   label: string;
   icon?: IconName;
+  badge?: string;
+  description?: string;
+  keywords?: string;
+  section?: string;
   /** Right-hand marker for a state item (the current column alignment). */
   selected?: boolean;
   /** Renders in the danger colour — deletions. */
@@ -71,6 +76,7 @@ export interface MenuOptions {
    */
   flipY?: number;
   ariaLabel: string;
+  variant?: 'blocks' | 'insert';
   items: readonly MenuEntry[];
   /**
    * Whether the menu takes focus. The cell mini-slash must not: taking focus
@@ -113,6 +119,7 @@ export function openMenu({
   y,
   flipY,
   ariaLabel,
+  variant,
   items,
   takeFocus = true,
   returnFocusTo,
@@ -120,6 +127,7 @@ export function openMenu({
 }: MenuOptions): MenuHandle {
   const dom = document.createElement('div');
   dom.className = 'folio-tablemenu';
+  if (variant) dom.dataset.variant = variant;
   dom.setAttribute('role', 'menu');
   dom.setAttribute('aria-label', ariaLabel);
   dom.style.position = 'fixed';
@@ -130,6 +138,15 @@ export function openMenu({
   // menu, so typing went nowhere until the next click.
   const returnFocus = takeFocus && document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
 
+  const search = variant === 'insert' ? document.createElement('input') : null;
+  if (search) {
+    search.type = 'text';
+    search.name = 'block-filter';
+    search.placeholder = ariaLabel;
+    search.setAttribute('aria-label', ariaLabel);
+    search.autocomplete = 'off';
+    dom.appendChild(search);
+  }
   const buttons: HTMLButtonElement[] = [];
   /** Parallel to `buttons` — what each one does, swatches included. */
   const actions: (() => void)[] = [];
@@ -139,7 +156,8 @@ export function openMenu({
     buttons.forEach((button, index) => {
       button.dataset.active = index === active ? 'true' : 'false';
     });
-    if (takeFocus) buttons[active]?.focus({ preventScroll: true });
+    if (takeFocus) (search ?? buttons[active])?.focus({ preventScroll: true });
+    if (variant && dom.scrollHeight > dom.clientHeight) buttons[active]?.scrollIntoView({ block: 'nearest' });
   };
 
   /** Close before acting: the action usually rewrites the document, which
@@ -156,10 +174,19 @@ export function openMenu({
       event.stopPropagation();
       run(onSelect);
     });
+    if (variant) {
+      const index = buttons.length;
+      button.addEventListener('mousemove', () => {
+        if (index === active) return;
+        active = index;
+        highlight();
+      });
+    }
     buttons.push(button);
     actions.push(onSelect);
   };
 
+  const headings: HTMLElement[] = [];
   for (const entry of items) {
     if (entry === 'separator') {
       const rule = document.createElement('div');
@@ -214,6 +241,13 @@ export function openMenu({
       continue;
     }
 
+    if (entry.section && entry.section !== headings.at(-1)?.textContent) {
+      const heading = document.createElement('div');
+      heading.className = 'folio-tablemenu__heading';
+      heading.textContent = entry.section;
+      headings.push(heading);
+      dom.appendChild(heading);
+    }
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'folio-tablemenu__item';
@@ -221,10 +255,16 @@ export function openMenu({
     if (entry.danger) button.dataset.danger = 'true';
     if (entry.selected) button.dataset.selected = 'true';
     if (entry.tone) button.dataset.tone = entry.tone;
-    if (entry.icon) button.appendChild(createIcon(entry.icon));
+    if (search) button.dataset.keywords = (entry.label + ' ' + (entry.keywords ?? '')).toLowerCase();
+    if (entry.icon) button.appendChild(createIcon(entry.icon, entry.badge));
     const label = document.createElement('span');
     label.className = 'folio-tablemenu__label';
     label.textContent = entry.label;
+    if (entry.description) {
+      const description = document.createElement('small');
+      description.textContent = entry.description;
+      label.appendChild(description);
+    }
     button.appendChild(label);
     wire(button, entry.onSelect);
     dom.appendChild(button);
@@ -236,16 +276,50 @@ export function openMenu({
     disposed = true;
     document.removeEventListener('mousedown', onOutside, true);
     window.removeEventListener('resize', dispose);
-    window.removeEventListener('scroll', dispose, true);
+    window.removeEventListener('scroll', onScroll, true);
     dom.remove();
     onClose?.();
   };
+
+  function onScroll(event: Event): void {
+    if (!(event.target instanceof Node && dom.contains(event.target))) dispose();
+  }
 
   function onOutside(event: MouseEvent): void {
     if (!dom.contains(event.target as Node)) dispose();
   }
 
+  const empty = search ? document.createElement('div') : null;
+  if (empty) {
+    empty.className = 'folio-tablemenu__empty';
+    empty.setAttribute('role', 'status');
+    empty.textContent = t('find.noResults');
+    empty.hidden = true;
+    dom.appendChild(empty);
+  }
+  search?.addEventListener('input', () => {
+    const needle = search.value.trim().toLowerCase();
+    for (const heading of headings) heading.hidden = !!needle;
+    for (const button of buttons) button.hidden = !button.dataset.keywords?.includes(needle);
+    active = buttons.findIndex(button => !button.hidden);
+    if (empty) empty.hidden = active !== -1;
+    dom.scrollTop = 0;
+    place(dom, x, y, flipY);
+    highlight();
+  });
+
   dom.addEventListener('keydown', (event) => {
+    if (event.isComposing) return;
+    if (search && event.key === 'Tab') {
+      dispose();
+      return;
+    }
+    if (event.target === search && event.key === 'Enter') {
+      event.preventDefault();
+      if (actions[active]) run(actions[active]);
+      return;
+    }
+    if (event.target === search && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -268,17 +342,23 @@ export function openMenu({
   });
 
   const move = (delta: number) => {
-    if (buttons.length === 0) return;
-    active = (active + delta + buttons.length) % buttons.length;
+    if (active < 0 || !buttons.some(button => !button.hidden)) return;
+    do {
+      active = (active + delta + buttons.length) % buttons.length;
+    } while (buttons[active].hidden);
     highlight();
   };
 
   document.addEventListener('mousedown', onOutside, true);
   window.addEventListener('resize', dispose);
   // Capture phase: the editor's own scroller doesn't bubble scroll events.
-  window.addEventListener('scroll', dispose, true);
+  window.addEventListener('scroll', onScroll, true);
 
   document.body.appendChild(dom);
+  if (variant) {
+    const space = Math.max(window.innerHeight - y - 8, (flipY ?? y) - 16);
+    dom.style.maxHeight = Math.min(390, space) + 'px';
+  }
   place(dom, x, y, flipY);
   highlight();
 

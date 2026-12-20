@@ -201,9 +201,63 @@ function setLineGeometry(view: EditorView) {
     const { from, to } = view.state.doc.line(n);
     return { from, to, top: (n - 1) * height, bottom: n * height, height } as BlockInfo;
   };
+  view.coordsAtPos = pos => new DOMRect(0, view.documentTop + box(view.state.doc.lineAt(pos).number).top, 0, height);
   view.lineBlockAt = pos => box(view.state.doc.lineAt(pos).number);
   view.lineBlockAtHeight = y => box(Math.min(view.state.doc.lines, 1 + Math.floor(y / height)));
 }
+
+it('aligns the gutter with the heading, cancels without editing and inserts below it in one undo step', () => {
+  const doc = '# Title\n\n## Section\nNext';
+  const view = mount(doc, 'Next');
+  setLineGeometry(view);
+  view.contentDOM.getBoundingClientRect = () => new DOMRect(50, 0, 700, 400);
+  view.coordsAtPos = () => new DOMRect(74, 68, 0, 30);
+  const hover = () => view.scrollDOM.dispatchEvent(new MouseEvent('mousemove', { clientX: 100, clientY: view.documentTop + 64 }));
+  hover();
+  const add = view.dom.querySelector<HTMLButtonElement>('.folio-block-add')!;
+  expect(add.hidden).toBe(false);
+  expect(add.style.top).toBe('71px');
+  expect(view.dom.querySelector<HTMLElement>('.folio-block-handle')!.style.top).toBe(add.style.top);
+  add.click();
+  document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  expect(view.state.doc.toString()).toBe(doc);
+  expect(view.state.selection.main.head).toBe(doc.length);
+  hover();
+  add.click();
+  const menu = document.querySelector<HTMLElement>('[data-variant="insert"]')!;
+  menu.dispatchEvent(new Event('scroll'));
+  expect(menu.isConnected).toBe(true);
+  const task = Array.from(menu.querySelectorAll('button')).find(button => button.textContent?.startsWith('Checklist'))!;
+  task.click();
+  expect(view.state.doc.toString()).toBe('# Title\n\n## Section\n\n- [ ] \n\nNext');
+  expect(view.state.selection.main.head).toBe(view.state.doc.line(5).to);
+  key(view, 'z', mod);
+  expect(view.state.doc.toString()).toBe(doc);
+});
+
+it('filters the empty-line insert menu without writing the query into the document', () => {
+  const doc = '# Title\n\nBody';
+  const view = mount(doc, 'Body');
+  setLineGeometry(view);
+  view.scrollDOM.dispatchEvent(new MouseEvent('mousemove', { clientX: 80, clientY: view.documentTop + 27 }));
+  const add = view.dom.querySelector<HTMLButtonElement>('.folio-block-add')!;
+  expect(add.hidden).toBe(false);
+  expect(view.dom.querySelector<HTMLButtonElement>('.folio-block-handle')!.hidden).toBe(true);
+  add.click();
+  const search = document.querySelector<HTMLInputElement>('[data-variant="insert"] input')!;
+  const labels = Array.from(document.querySelectorAll('.folio-tablemenu__label'), label => label.firstChild?.textContent);
+  expect(labels.slice(0, 4)).toEqual(['Plain text', 'Page', 'Checklist', 'Heading 1']);
+  search.value = 'zzzzzz';
+  search.dispatchEvent(new Event('input'));
+  search.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  expect(document.querySelector<HTMLElement>('.folio-tablemenu__empty')?.hidden).toBe(false);
+  search.value = 'h2';
+  search.dispatchEvent(new Event('input'));
+  expect(view.state.doc.toString()).toBe(doc);
+  search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  expect(view.state.doc.toString()).toBe('# Title\n\n## \n\nBody');
+  expect(view.hasFocus).toBe(true);
+});
 
 it('selects whole adjacent blocks when dragging from the right margin', () => {
   const view = mount('First\n\nSecond\n\nLast', 'First');
@@ -235,6 +289,7 @@ it('cancels a handle drag on Escape or an intervening document change', () => {
     if (escape) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     else view.dispatch({ changes: { from: 0, insert: 'New\n\n' } });
     window.dispatchEvent(new MouseEvent('mouseup', point));
+    expect(view.dom.querySelector('.folio-block-preview')).toBeNull();
     expect(view.state.doc.toString()).toBe(escape ? doc : 'New\n\n' + doc);
   }
 });
@@ -391,6 +446,24 @@ async function startPage() {
     await Promise.resolve();
   } };
 }
+
+it('adds space for a child link only when creation succeeds from the gutter', async () => {
+  const doc = '# Title\n\nBody\nNext';
+  const view = mount(doc, 'Next');
+  const createChildPage = vi.fn(async () => ({ id: 'Q', path: 'a/plan.md', title: 'Plan' }));
+  view.dispatch({ effects: StateEffect.appendConfig.of(editorServicesFacet.of({ createChildPage, openMermaidEditor() {} })) });
+  setLineGeometry(view);
+  view.contentDOM.getBoundingClientRect = () => new DOMRect(50, 0, 700, 400);
+  view.scrollDOM.dispatchEvent(new MouseEvent('mousemove', { clientX: 80, clientY: view.documentTop + 55 }));
+  view.dom.querySelector<HTMLButtonElement>('.folio-block-add')!.click();
+  document.querySelectorAll<HTMLButtonElement>('[data-variant="insert"] button')[1].click();
+  await Promise.resolve();
+  expect(view.state.doc.toString()).toBe(doc);
+  const input = document.querySelector<HTMLInputElement>('.folio-subpage input')!;
+  input.value = 'Plan';
+  input.form!.dispatchEvent(new Event('submit', { cancelable: true }));
+  await vi.waitFor(() => expect(view.state.doc.toString()).toBe('# Title\n\nBody\n\n[Plan](a/plan.md)\n\nNext'));
+});
 
 it('maps a pending child link through concurrent edits and opens the new page', async () => {
   const { view, finish, openPage } = await startPage();

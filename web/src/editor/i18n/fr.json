@@ -13,6 +13,8 @@
     "stale": "La source a changé. Copiez vos modifications avant de fermer.",
     "unlinked": "La page a été créée. Impossible d’insérer le lien.",
 
+    "basic": "Blocs de base",
+    "insert": "Insérer un bloc",
     "menu": "Menu du bloc",
     "convert": "Transformer en",
     "duplicate": "Dupliquer",

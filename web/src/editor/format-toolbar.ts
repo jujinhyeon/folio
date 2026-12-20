@@ -533,13 +533,16 @@ function tooltipsFor(state: EditorState): readonly Tooltip[] {
   if (range.empty || state.selection.ranges.length > 1) return [];
   if (state.readOnly || state.field(blockAnchor, false) != null) return [];
   const canComment = state.facet(commentsBridge)?.canComment === true;
+  const lastLine = state.doc.lineAt(range.to);
+  const below = lastLine.number >= state.doc.lines - 2 && !state.sliceDoc(lastLine.to).trim();
   return [
     {
-      pos: range.from,
+      pos: below ? range.to : range.from,
       end: range.to,
-      above: true,
+      above: !below,
       arrow: false,
       create: (view) => ({
+        offset: { x: 0, y: 6 },
         dom: buildFormatBar({
           quote: true,
           isActive: (kind) => isFormatActive(view.state, kind),

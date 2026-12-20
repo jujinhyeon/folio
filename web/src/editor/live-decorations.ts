@@ -349,6 +349,7 @@ export function computeInlineSpecs({ doc, tree, selection, ranges, live }: Compu
         const heading = HEADING.exec(name);
         if (heading) {
           addLine(doc.lineAt(node.from).from, `cm-md-h${heading[2]}`);
+          if (live && node.from === 0 && heading[2] === '1') addLine(0, 'cm-md-page-title');
           return true;
         }
 
@@ -523,9 +524,7 @@ export function computeInlineSpecs({ doc, tree, selection, ranges, live }: Compu
             // A callout draws its own frame; the plain-quote rule would fight it.
             if (!owner) addLine(doc.lineAt(node.from).from, 'cm-md-quote');
             addMark(node.from, node.to, 'cm-md-quote-mark');
-            // Inside a callout the `>` prefixes are pure syntax — folded away like
-            // every other marker, and back the moment the caret enters the block.
-            if (live && owner) {
+            if (live) {
               const lineEnd = doc.lineAt(node.from).to;
               const gap = node.to < lineEnd && doc.sliceString(node.to, node.to + 1) === ' ';
               hide(node.from, gap ? node.to + 1 : node.to);

@@ -13,6 +13,8 @@
     "stale": "The source changed. Copy your changes before closing.",
     "unlinked": "The page was created. The link could not be inserted.",
 
+    "basic": "Basic blocks",
+    "insert": "Insert block",
     "menu": "Block menu",
     "convert": "Turn into",
     "duplicate": "Duplicate",

@@ -515,6 +515,43 @@ html[data-width='wide'] .folio-editor__prose > .folio-markdown {
 
 /* ---------------------------------------------------- markdown structure -- */
 
+.folio-editor[data-mode='live'] .cm-scroller {
+  line-height: 1.6;
+}
+
+.folio-editor[data-mode='live'] .cm-content {
+  --folio-line-edge: 1.5rem;
+}
+
+.folio-editor[data-mode='live'] .cm-line:not([class*='cm-md-']):has(> br:only-child):has(+ .cm-line) {
+  line-height: 1;
+}
+
+.folio-editor .cm-content .cm-line.cm-md-page-title {
+  padding-top: 0;
+  padding-bottom: 0.45rem;
+}
+
+.folio-editor .cm-md-page-title > span {
+  font-size: clamp(2rem, 4vw, 2.5rem);
+  line-height: 1.2;
+  font-weight: 720;
+  letter-spacing: -0.025em;
+}
+
+.folio-editor[data-mode='live'] .cm-line:is(.cm-md-h1, .cm-md-h2, .cm-md-h3):not(.cm-md-page-title, :first-child) {
+  padding-top: 0.9rem;
+}
+
+.folio-editor[data-mode='live'] .cm-line.cm-md-li {
+  padding-block: 2px;
+}
+
+.folio-editor[data-mode='live'] .cm-md-li:has(.cm-md-task:checked) {
+  color: var(--folio-ed-muted);
+  text-decoration: line-through;
+}
+
 .folio-editor .cm-md-h1 {
   padding-top: 1.5rem;
 }
@@ -659,6 +696,14 @@ html[data-theme='dark'] .folio-editor .cm-md-mark--cyan { background: #10373d; }
   color: var(--folio-ed-muted);
 }
 
+.folio-editor[data-mode='live'] .cm-content .cm-md-quote {
+  --folio-ed-quote-fg: var(--folio-ed-fg);
+  border-left: 0;
+  padding-left: calc(var(--folio-line-edge) + 1rem);
+  background: linear-gradient(currentColor, currentColor) var(--folio-line-edge) 0 / 3px 100% no-repeat;
+  color: var(--folio-ed-fg);
+}
+
 .folio-editor .cm-md-quote-mark {
   color: var(--folio-ed-marker);
 }
@@ -673,7 +718,7 @@ html[data-theme='dark'] .folio-editor .cm-md-mark--cyan { background: #10373d; }
    and wrapped lines start under the item's text. */
 .folio-editor .cm-content .cm-line.cm-md-li,
 .folio-editor .cm-content .cm-line.cm-md-li-cont {
-  padding-left: calc(1.5rem + var(--cm-li-depth, 1) * 1.5em);
+  padding-left: calc(var(--folio-line-edge, 1.5rem) + var(--cm-li-depth, 1) * 1.5em);
 }
 .folio-editor .cm-content .cm-line.cm-md-li {
   text-indent: -1.5em;
@@ -748,6 +793,23 @@ html[data-theme='dark'] .folio-editor .cm-md-mark--cyan { background: #10373d; }
   border-left: 4px solid var(--folio-ed-callout);
   padding-left: calc(1.5rem - 4px);
   background: var(--folio-ed-callout-bg);
+}
+
+.folio-editor[data-mode='live'] .cm-line.cm-md-callout:not(.cm-md-callout-toggle) {
+  margin-inline: var(--folio-line-edge);
+  padding-inline: 1rem;
+  border-left: 0;
+}
+
+.folio-editor[data-mode='live'] .cm-line.cm-md-callout-first:not(.cm-md-callout-toggle) {
+  padding-top: 0.7rem;
+  border-radius: 8px 8px 0 0;
+}
+
+.folio-editor[data-mode='live'] .cm-line.cm-md-callout-last:not(.cm-md-callout-toggle) {
+  padding-bottom: 0.8rem;
+  border-bottom-left-radius: 8px;
+  border-bottom-right-radius: 8px;
 }
 
 .folio-editor .cm-md-callout-first {
@@ -1167,10 +1229,10 @@ html[data-theme='dark'] .folio-editor .cm-md-callout.cm-md-callout-c-red {
 
 .folio-editor .cm-md-task {
   appearance: none;
-  width: 0.95em;
-  height: 0.95em;
-  margin: 0 0.35em 0 0;
-  vertical-align: -0.1em;
+  width: 1.05em;
+  height: 1.05em;
+  margin: 0 0.2em 0 0;
+  vertical-align: -0.16em;
   border: 1.5px solid var(--folio-ed-faint);
   border-radius: 3px;
   background: transparent;
@@ -2172,6 +2234,79 @@ ol.cm-md-cell-list > .cm-md-cell-line { list-style: decimal; }
   color: var(--folio-ed-fg);
 }
 
+.folio-tablemenu[data-variant] {
+  min-width: min(15rem, var(--folio-ed-popmax));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.folio-tablemenu[data-variant] .folio-tablemenu__item {
+  min-height: 34px;
+  gap: 10px;
+}
+
+.folio-tablemenu[data-variant] .folio-tablemenu__item svg {
+  width: 17px;
+  height: 17px;
+  color: inherit;
+}
+
+.folio-tablemenu[data-variant='insert'] {
+  width: min(21rem, var(--folio-ed-popmax));
+  scroll-padding-block-start: 40px;
+}
+
+.folio-tablemenu[data-variant='insert'] > input {
+  position: sticky;
+  top: -4px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--folio-ed-border);
+  background: var(--folio-ed-panel);
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+
+.folio-tablemenu__heading,
+.cm-tooltip.cm-tooltip-autocomplete.cm-folio-blocks > ul > completion-section {
+  padding: 8px 10px 5px;
+  border: 0;
+  color: var(--folio-ed-muted);
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 1;
+}
+
+.folio-tablemenu__empty {
+  padding: 12px;
+  color: var(--folio-ed-muted);
+}
+
+.folio-tablemenu .folio-tablemenu__item[hidden] {
+  display: none;
+}
+
+.folio-tablemenu[data-variant='insert'] .folio-tablemenu__item svg {
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  padding: 7px;
+  border-radius: 5px;
+  border: 1px solid var(--folio-ed-border);
+  background: var(--folio-ed-panel);
+}
+
+.folio-tablemenu__label small {
+  display: block;
+  color: var(--folio-ed-muted);
+  font-size: 12px;
+}
+
 .folio-tablemenu__item {
   display: flex;
   align-items: center;
@@ -2334,11 +2469,20 @@ html[data-theme='dark'] .folio-tablemenu__item[data-tone='warning'] svg { color:
   font-family: var(--folio-ed-sans);
 }
 
-/* As a CodeMirror tooltip the frame and shadow come from `.cm-tooltip`; free
-   standing next to a cell it has to draw its own. */
+.cm-tooltip.cm-folio-format,
 .cm-folio-format--field {
+  padding: 4px;
+  gap: 2px;
+  flex-wrap: wrap;
+  border-radius: 9px;
   border: 1px solid var(--folio-ed-border);
   box-shadow: var(--folio-ed-shadow);
+}
+
+:is(.cm-tooltip.cm-folio-format, .cm-folio-format--field) .cm-folio-format__btn:not(.cm-folio-format__btn--color) {
+  width: 30px;
+  height: 30px;
+  color: var(--folio-ed-fg);
 }
 
 .cm-folio-format__btn {
@@ -2527,6 +2671,44 @@ html[data-theme='dark'] .folio-tablemenu__item[data-tone='warning'] svg { color:
   font-family: var(--folio-ed-mono);
   font-size: 11px;
   white-space: nowrap;
+}
+
+.cm-tooltip.cm-tooltip-autocomplete.cm-folio-completions.cm-folio-blocks > ul {
+  box-sizing: border-box;
+  max-width: min(24rem, calc(var(--folio-ed-popmax) - 2px));
+  min-width: min(21rem, calc(var(--folio-ed-popmax) - 2px));
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.cm-tooltip.cm-tooltip-autocomplete.cm-folio-blocks > ul > li:has(.cm-folio-desc) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding: 6px 8px;
+  row-gap: 1px;
+  font-size: 14px;
+}
+
+.cm-tooltip.cm-folio-blocks .cm-folio-icon {
+  width: 36px;
+  height: 36px;
+  background: var(--folio-ed-panel);
+  border-radius: 5px;
+  color: var(--folio-ed-fg);
+}
+
+.cm-tooltip.cm-folio-blocks .cm-folio-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.cm-tooltip.cm-folio-blocks .cm-folio-desc {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.cm-tooltip.cm-tooltip-autocomplete.cm-folio-blocks > ul > li:hover {
+  background: var(--folio-ed-surface);
 }
 
 /* The page picker reads as a small search palette rather than a bare strip. */
@@ -3388,6 +3570,10 @@ html[data-theme='dark'] .folio-tablemenu__item[data-tone='warning'] svg { color:
      nothing ends up inset against anything else.
      `padding-inline` rather than the `padding` shorthand: headings are line
      decorations on this same element and must keep their own padding-top. */
+  .folio-editor[data-mode='live'] .cm-content {
+    --folio-line-edge: 1rem;
+  }
+
   .folio-editor .cm-content .cm-line {
     padding-inline: 1rem;
   }
@@ -4169,12 +4355,14 @@ html[data-theme='dark'] .folio-swatch--red { --sw-hl: #4a2131; --sw-badge: #4a21
 }
 
 
+.folio-block-add,
 .folio-block-handle,
 .folio-block-guide {
   position: absolute;
   z-index: 5;
 }
 
+.folio-block-add,
 .folio-block-handle {
   width: 22px;
   height: 24px;
@@ -4186,6 +4374,31 @@ html[data-theme='dark'] .folio-swatch--red { --sw-hl: #4a2131; --sw-badge: #4a21
   cursor: grab;
 }
 
+.folio-block-add {
+  cursor: pointer;
+}
+
+.folio-block-add svg {
+  display: block;
+  margin: auto;
+  width: 19px;
+  height: 19px;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .folio-block-add,
+  .folio-block-handle {
+    display: none;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .folio-block-add,
+  .folio-block-handle {
+    width: 16px;
+  }
+}
+
 .folio-block-handle::before {
   content: '';
   display: block;
@@ -4195,6 +4408,7 @@ html[data-theme='dark'] .folio-swatch--red { --sw-hl: #4a2131; --sw-badge: #4a21
   background: radial-gradient(circle, currentColor 1.4px, transparent 1.6px) 0 0 / 6px 6px;
 }
 
+.folio-block-add:hover,
 .folio-block-handle:hover,
 .folio-block-handle:active {
   color: var(--folio-ed-fg);
@@ -4203,6 +4417,23 @@ html[data-theme='dark'] .folio-swatch--red { --sw-hl: #4a2131; --sw-badge: #4a21
 
 .folio-block-handle:active {
   cursor: grabbing;
+}
+
+.folio-block-preview {
+  position: fixed;
+  z-index: 1200;
+  pointer-events: none;
+  max-width: min(26rem, calc(100vw - 16px));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 4px 10px;
+  border-radius: 5px;
+  background: var(--folio-ed-panel);
+  box-shadow: var(--folio-ed-shadow);
+  color: var(--folio-ed-fg);
+  font: 1rem/1.6 var(--folio-ed-sans);
+  opacity: 0.76;
 }
 
 .folio-block-guide {
@@ -4218,7 +4449,8 @@ html[data-theme='dark'] .folio-swatch--red { --sw-hl: #4a2131; --sw-badge: #4a21
 }
 
 .folio-block-selection .cm-line.folio-selected-line {
-  background-image: linear-gradient(var(--folio-ed-selection), var(--folio-ed-selection));
+  border-radius: 4px;
+  background-color: var(--folio-ed-selection);
 }
 
 .folio-subpage,
