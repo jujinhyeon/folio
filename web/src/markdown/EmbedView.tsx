@@ -17,7 +17,7 @@ import './i18n/register';
  * Depth and cycles: `depth` is the nesting level of this embed (1 = inside the
  * page being shown), the server refuses above EMBED_MAX_DEPTH, and `chain` is
  * the ids of the pages this one is nested in - an embed of a page already in
- * the chain is not fetched, a note says so instead.
+ * the chain is not fetched, except for a direct synced paragraph in its own page.
  */
 
 export interface EmbedViewProps {
@@ -88,7 +88,8 @@ export function clearEmbedCache(): void {
 
 export function EmbedView({ pageId, fragment, label, depth, chain, publicSite }: EmbedViewProps) {
   const { t } = useTranslation('markdown');
-  const cycle = chain.includes(pageId);
+  const localBlock = depth === 1 && chain.length === 1 && /^\^sync-[a-f0-9-]+$/i.test(fragment ?? '');
+  const cycle = chain.includes(pageId) && !localBlock;
   const tooDeep = depth > EMBED_MAX_DEPTH;
   const publicSpace = publicSite?.space;
   const blog = publicSite?.blog;

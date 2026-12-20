@@ -20,20 +20,23 @@ import {
   type EditorView,
   type ViewUpdate,
 } from '@codemirror/view';
-import type { Tree } from '@lezer/common';
+import type { SyntaxNode, Tree } from '@lezer/common';
 import type { MentionableUser } from '@shared/contracts';
 import { BLOCKED_BEFORE, MAX_HANDLE, findMentionTokens } from '@shared/mentions';
 import { fuzzyScore } from './fuzzy';
 import type { IconName } from './icons';
 import type { DocText, Span } from './live-decorations';
-import { pageContextFacet } from './live-preview';
+import { t } from './i18n';
+import { ensurePageIndex, pageIndex } from './page-index';
+import { rankPages, wikilinkMarkdown } from './wikilink';
+import { isLive, pageContextFacet } from './live-preview';
 import { ensureMentionIndex, mentionIndex, mentionName, onMentionsLoaded } from './mention-index';
 
 // The token rules live in shared/mentions.ts (also used by reading mode); re-exported for callers.
 export { MAX_HANDLE, MIN_HANDLE, findMentionTokens, type MentionToken } from '@shared/mentions';
 
 /** What the author may have typed after `@` while the palette is open. */
-const QUERY_CHARS = /^[A-Za-z0-9._-]*$/;
+const QUERY_CHARS = /^[\p{L}\p{M}\p{N}._’'-]*$/u;
 
 /* ------------------------------------------------------------ decorating -- */
 
@@ -177,7 +180,26 @@ interface MentionCompletion extends Completion {
   folio?: { icon: IconName; description?: string };
 }
 
-/** Typing `@` offers the people this space can mention. */
+function calendarDate(date: Date) {
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
+}
+
+export function dateOptions(query: string, now = new Date()): MentionCompletion[] {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(query)) {
+    if (calendarDate(new Date(query + 'T12:00:00')) !== query) return [];
+    return [{ label: query, apply: query, folio: { icon: 'calendar' } }];
+  }
+  const options: MentionCompletion[] = [];
+  for (const [key, offset] of [['today', 0], ['tomorrow', 1], ['yesterday', -1]] as const) {
+    const label = t('block.' + key);
+    if (![key, label.toLowerCase()].some(text => text.startsWith(query.toLowerCase()))) continue;
+    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+    const value = calendarDate(date);
+    options.push({ label, apply: value, folio: { icon: 'calendar', description: value } });
+  }
+  return options;
+}
+
 export async function mentionCompletions(
   context: CompletionContext,
 ): Promise<CompletionResult | null> {
@@ -193,10 +215,19 @@ export async function mentionCompletions(
   // markdown/index.tsx.
   if (shareToken) return null;
 
-  // Usually a cache hit; only the first `@` in a session waits for the request.
-  let users = mentionIndex(space);
-  if (users.length === 0) users = await ensureMentionIndex(space);
-  if (context.aborted || users.length === 0) return null;
+  const live = isLive(context.state);
+  if (live) {
+    for (let node: SyntaxNode | null = syntaxTree(context.state).resolveInner(context.pos, -1); node; node = node.parent) {
+      if (CODE_NODES.has(node.name)) return null;
+    }
+  }
+  const known = mentionIndex(space);
+  const pages = live ? pageIndex(space) : [];
+  const [users, entries] = await Promise.all([
+    known.length ? known : ensureMentionIndex(space),
+    live && !pages.length ? ensurePageIndex(space) : pages,
+  ]);
+  if (context.aborted) return null;
 
   const options: MentionCompletion[] = rankMentions(found.query, users).map((user) => ({
     label: user.username,
@@ -204,6 +235,16 @@ export async function mentionCompletions(
     apply: mentionText(user),
     folio: { icon: 'user', description: mentionText(user) },
   }));
+  if (live) {
+    const { pageId, pagePath } = context.state.facet(pageContextFacet);
+    options.push(...dateOptions(found.query));
+    for (const entry of rankPages(found.query, entries.filter(page => page.id !== pageId), 15)) {
+      options.push({
+        label: entry.title || entry.path, apply: wikilinkMarkdown(pagePath, entry),
+        folio: { icon: 'page', description: entry.path },
+      });
+    }
+  }
   if (options.length === 0) return null;
 
   return {

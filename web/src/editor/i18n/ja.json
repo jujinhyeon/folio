@@ -1,4 +1,25 @@
 {
+  "block": {
+    "page": "ページ",
+    "pageTitle": "ページタイトル",
+    "create": "サブページを作成",
+    "today": "今日",
+    "tomorrow": "明日",
+    "yesterday": "昨日",
+    "sync": "同期ブロックをコピー",
+    "copied": "コピーしました",
+    "copyFailed": "コピーできませんでした",
+    "editSync": "同期ブロックを編集",
+    "stale": "元の内容が変更されました。閉じる前に編集内容をコピーしてください。",
+    "unlinked": "ページを作成しましたが、リンクを挿入できませんでした。",
+
+    "menu": "ブロックメニュー",
+    "convert": "変換",
+    "duplicate": "複製",
+    "up": "上に移動",
+    "down": "下に移動",
+    "delete": "削除"
+  },
   "status": {
     "connected": "接続済み",
     "connecting": "接続中",

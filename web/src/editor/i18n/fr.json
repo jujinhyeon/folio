@@ -1,4 +1,25 @@
 {
+  "block": {
+    "page": "Page",
+    "pageTitle": "Titre de la page",
+    "create": "Créer une sous-page",
+    "today": "Aujourd’hui",
+    "tomorrow": "Demain",
+    "yesterday": "Hier",
+    "sync": "Copier le bloc synchronisé",
+    "copied": "Copié",
+    "copyFailed": "Échec de la copie",
+    "editSync": "Modifier le bloc synchronisé",
+    "stale": "La source a changé. Copiez vos modifications avant de fermer.",
+    "unlinked": "La page a été créée. Impossible d’insérer le lien.",
+
+    "menu": "Menu du bloc",
+    "convert": "Transformer en",
+    "duplicate": "Dupliquer",
+    "up": "Monter",
+    "down": "Descendre",
+    "delete": "Supprimer"
+  },
   "status": {
     "connected": "connecté",
     "connecting": "connexion en cours",

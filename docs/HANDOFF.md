@@ -336,6 +336,46 @@ answers by invalidating its tree query, with a little jitter. Signals are
 coalesced, so a burst of changes costs a few refreshes, but the last change
 of a burst always shows within a second or two.
 
+### Desktop block editing
+
+`web/src/editor/page-blocks.ts` groups Markdown lines using the syntax tree
+and the same widget ranges as live preview. A body text line is a block.
+Each nested list has its own sibling group so an intervening parent
+paragraph stays outside child operations. The page title and unfinished
+top-level fences are outside the block menu. Plain paragraphs use one
+em space (U+2003) per level to avoid Markdown's indented code syntax.
+Other Markdown readers may show the spacing without the hierarchy.
+Paragraph lines separated by a parsed Markdown hard break stay together
+when selected or moved. Shift+Enter inserts two spaces and a newline.
+
+`block-editing.ts` shares operations between shortcuts and the handle.
+`block-selection.ts` distinguishes a block selection from a text range so
+the preview keeps covered widgets folded and the floating text bar stays
+out of the way. Document changes cancel an active drag. A structural edit
+uses one CodeMirror transaction with its own Yjs undo boundary. Keyboard
+moves stay between siblings. A drag can match another paragraph or list
+item's indentation. A vertical guide joins two plain paragraphs in a
+columns table after checking the GFM round trip. Conversion is limited to simple, non-nested blocks.
+The block commands depend on a complete parse. Very large documents can
+need time to finish parsing before a handle appears.
+
+The live editor uses Space after `[]`, `>` and `"` for tasks, toggles and
+quotes. Pasting Markdown bypasses these shortcuts. Cmd/Ctrl+K on selected
+text wins over the shell switcher. The live `@` picker reuses the page
+and people indexes. Relative dates are resolved to local calendar dates.
+`subpage.ts` maps a pending slash command through other edits. If the
+command disappears after creation starts, the child may exist without a link.
+
+Synced paragraphs reuse the Obsidian block ID and embed syntax. A reference
+looks like `![[notes/example.md#^sync-1234]]`. Keep the paragraph on one
+line between blank lines. Renaming or duplicating the marker can stop
+editing. The live editor resolves exact paths in the current space and uses
+the source page's Yjs session. Remote editing checks the effective role
+before connecting and again on save. Other embeds retain the reading
+renderer. A direct synced paragraph may refer to the same page. Nested
+references keep the cycle guard. Drafts check for intervening edits before
+writing. Concurrent disconnected updates still follow the normal Yjs rules.
+
 ### Inline syntax and the editor
 
 The editor has three parsers for the same text, and an inline construct has to

@@ -117,6 +117,7 @@ export function Shell() {
     function handleKeyDown(event: KeyboardEvent) {
       // Shift/Alt stay free: ⇧⌘K is the editor's "make a link" (format-toolbar.ts LINK_KEY).
       if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k') {
+        if (event.defaultPrevented) return;
         event.preventDefault();
         openSwitcher();
         return;

@@ -15,6 +15,10 @@ const PIN = [
 ];
 
 const PATHS = {
+  calendar: ['M3 5h18v16H3z', 'M3 10h18', 'M7 3v4', 'M17 3v4'],
+  duplicate: ['M9 9h12v12H9z', 'M15 6V3H3v12h3'],
+  up: ['M12 20V4', 'm5 11 7-7 7 7'],
+  down: ['M12 4v16', 'm5 13 7 7 7-7'],
   heading: ['M6 12h12', 'M6 20V4', 'M18 20V4'],
   externalLink: ['M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6', 'M15 3h6v6', 'M10 14 21 3'],
   list: ['M8 6h13', 'M8 12h13', 'M8 18h13', 'M3.5 6h.01', 'M3.5 12h.01', 'M3.5 18h.01'],

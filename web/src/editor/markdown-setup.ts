@@ -50,6 +50,8 @@ import {
 import { measureOnContentResize } from './content-resize';
 import { emojiClosingColon, emojiCompletions } from './emoji-complete';
 import { formatting } from './format-toolbar';
+import { subpage } from './subpage';
+import { blockEditing } from './block-editing';
 import { listIndentKeymap } from './list-indent';
 import { pinToolbar } from './pin-toolbar';
 import { t as translate } from './i18n';
@@ -252,9 +254,8 @@ export function markdownEditorExtensions(): Extension {
     pastePageLink,
     // Round 25: the pinned command strip above the document, and its hotkey.
     pinToolbar,
-    // Tab/Shift+Tab nest and un-nest a list item. Prec.high so it beats
-    // defaultKeymap below, which has no Tab binding of its own — everywhere
-    // that isn't a list line, Tab keeps moving focus on as it always has.
+    blockEditing,
+    subpage,
     listIndentKeymap,
     // Click a list number: set where the numbering starts.
     listStartPopover,

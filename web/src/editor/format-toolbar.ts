@@ -10,6 +10,7 @@
  * `<ins>` tag pair that could cross a `**` pair) and highlight is `==text==`.
  */
 import { looksLikeAddress, openLinkPopover } from './link-popover';
+import { blockAnchor } from './block-selection';
 import { linkAround } from './link-span';
 import { isCalloutMarkerLine } from './live-decorations';
 import { caretInProse, isVerbatimLine, lineTextStart, visiblePieces } from './visible-text';
@@ -499,20 +500,6 @@ export function highlightColorCommand(pick: HighlightPick): Command {
   };
 }
 
-/**
- * The link hotkey, and why it is not ⌘K.
- *
- * ⌘K belongs to the app's quick switcher and taking it here would break the
- * one shortcut every reader already knows. ⌘⌥K was the other candidate and is
- * unbound everywhere, but CodeMirror can only resolve an Alt combination
- * through the *physical* key, and on Windows it refuses to do that for
- * Ctrl+Alt at all (AltGr) — which would leave the binding dead for anyone
- * typing on a Cyrillic layout there, i.e. most of this app's authors.
- * `Mod-Shift-k` resolves everywhere. It costs `deleteLine`, which
- * `defaultKeymap` binds to Shift-Mod-k and which this (Prec.high) keymap now
- * shadows — a deliberate trade: a prose editor needs "make this a link" more
- * than it needs a second way to delete a line.
- */
 export const LINK_KEY = 'Mod-Shift-k';
 
 export const FORMAT_KEYMAP: readonly KeyBinding[] = [
@@ -521,6 +508,11 @@ export const FORMAT_KEYMAP: readonly KeyBinding[] = [
   { key: 'Mod-u', run: formatCommand('underline'), preventDefault: true },
   { key: 'Mod-Shift-x', run: formatCommand('strike'), preventDefault: true },
   { key: 'Mod-e', run: formatCommand('code'), preventDefault: true },
+  { key: 'Mod-k', run: view => {
+    if (view.composing || view.state.readOnly || view.state.selection.main.empty || view.state.field(blockAnchor, false) != null) return false;
+    linkCommand(view);
+    return true;
+  } },
   { key: LINK_KEY, run: linkCommand, preventDefault: true },
   { key: 'Mod-\\', run: clearFormatCommand, preventDefault: true },
 ];
@@ -539,7 +531,7 @@ export const FORMAT_KEYMAP: readonly KeyBinding[] = [
 function tooltipsFor(state: EditorState): readonly Tooltip[] {
   const range = state.selection.main;
   if (range.empty || state.selection.ranges.length > 1) return [];
-  if (state.readOnly) return [];
+  if (state.readOnly || state.field(blockAnchor, false) != null) return [];
   const canComment = state.facet(commentsBridge)?.canComment === true;
   return [
     {

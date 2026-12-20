@@ -2,6 +2,9 @@ import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { WidgetType, type EditorView } from '@codemirror/view';
 import { Markdown } from '../markdown';
+import type { CollabSession } from './collab';
+import { SyncedBlock } from './synced-block';
+import { syncReference } from './synced-paragraph';
 import { revealSource } from './editor-services';
 import './markdown-widget.css';
 
@@ -48,7 +51,7 @@ export class MarkdownWidget extends WidgetType {
   }
 }
 
-export function useMarkdownPortals(space: string, pagePath: string, pageId: string, shareToken?: string) {
+export function useMarkdownPortals(space: string, pagePath: string, pageId: string, shareToken?: string, session?: CollabSession) {
   const nextKey = useRef(0);
   const [entries, setEntries] = useState<Array<{ host: HTMLElement; source: string; codeCopy?: boolean; key: number }>>([]);
   const mountMarkdown = useCallback<MountMarkdown>((host, source, options) => {
@@ -62,10 +65,14 @@ export function useMarkdownPortals(space: string, pagePath: string, pageId: stri
     }
   }, []);
   const embedded = useMemo(() => ({ depth: 0, chain: [pageId] }), [pageId]);
-  const portals = entries.map(({ host, source, codeCopy, key }) => createPortal(
-    <BlockMarkdown markdown={source} codeCopy={codeCopy} space={space} pagePath={pagePath} pageId={shareToken ? undefined : pageId}
-      embedded={embedded} shareToken={shareToken} shareLinksPageId={shareToken ? pageId : undefined} />,
-    host, String(key),
-  ));
+  const portals = entries.map(({ host, source, codeCopy, key }) => {
+    const fallback = <BlockMarkdown markdown={source} codeCopy={codeCopy} space={space} pagePath={pagePath}
+      pageId={shareToken ? undefined : pageId} embedded={embedded} shareToken={shareToken} shareLinksPageId={shareToken ? pageId : undefined} />;
+    const ref = !shareToken && session && syncReference.exec(source);
+    const content = ref && session
+      ? <SyncedBlock session={session} space={space} pageId={pageId} pagePath={pagePath} path={ref[1]} id={ref[2]}>{fallback}</SyncedBlock>
+      : fallback;
+    return createPortal(content, host, String(key));
+  });
   return { mountMarkdown, portals };
 }

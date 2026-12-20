@@ -235,7 +235,7 @@ export function PageEditor({
       createChildPage: async ({ markdown: childMarkdown, title }) => {
         try {
           const meta = await api.createPage({ space, parentPath: childPageDir(pagePath), title, kind: 'doc' });
-          await api.updatePage(meta.id, { markdown: childMarkdown });
+          if (childMarkdown) await api.updatePage(meta.id, { markdown: childMarkdown });
           queryClient.invalidateQueries({ queryKey: ['tree', space] });
           return { id: meta.id, path: meta.path, title: meta.title };
         } catch {
@@ -492,7 +492,7 @@ function CodeMirrorHost({ session, synced, space, pagePath, pageId, title, canRe
   const [missingName, setMissingName] = useState<string | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
-  const { mountMarkdown, portals } = useMarkdownPortals(space, pagePath, pageId, shareToken);
+  const { mountMarkdown, portals } = useMarkdownPortals(space, pagePath, pageId, shareToken, session);
   const previewCompartment = useMemo(() => new Compartment(), []);
   const emojiCompartment = useMemo(() => new Compartment(), []);
   const legacyTitle = useRef<string | undefined>(undefined);

@@ -8,6 +8,7 @@
  */
 import type { WikilinkContext } from '../markdown/wikilinks';
 import { clipboardWritable } from '../markdown/codeBlocks';
+import { blockAnchor } from './block-selection';
 import { CodeCopyWidget } from './code-copy-widget';
 import { documentLinkDecoration, documentLinkEvents } from './document-links';
 import { tableCellHighlights } from './table/table-cell-highlights';
@@ -202,7 +203,7 @@ function buildBlockDecorations(state: EditorState): DecorationSet {
   const specs = computeBlockSpecs({
     doc: state.doc,
     tree: syntaxTree(state),
-    selection: state.selection.ranges,
+    selection: state.field(blockAnchor, false) == null ? state.selection.ranges : [],
     // Block widgets change the editor's vertical layout, so they cannot be
     // limited to the viewport; the scan only descends into block containers.
     ranges: [{ from: 0, to: state.doc.length }],

@@ -22,6 +22,9 @@ import {
   replaceEmptyItem,
   type BlockItem,
 } from './block-commands';
+import { activeBlocks, canConvert, conversions, convertBlocks } from './page-blocks';
+import { askForTitle, subpage } from './subpage';
+import { isLive, pageContextFacet } from './live-preview';
 import { createIcon, type IconName } from './icons';
 import { onLanguageChanged, t } from './i18n';
 import { emojiOf, findEmojiTrigger } from './emoji-complete';
@@ -146,6 +149,27 @@ export function slashMenu(context: CompletionContext): CompletionResult | null {
   const { carry, marker } = lineLead(lead);
   const leadOnly = carry.length + marker.length === lead.length;
 
+  const query = match[1].toLowerCase();
+  if (isLive(context.state) && !context.state.readOnly && query &&
+      [t('block.convert').toLowerCase().replaceAll(' ', ''), 'turn', 'turninto'].includes(query)) {
+    const range = activeBlocks(context.state);
+    const slash = context.pos - match[0].length;
+    if (range && canConvert(context.state, range.siblings[range.first]) &&
+        (context.pos === line.to || slash === line.from + marker.length + carry.length)) {
+      return {
+        from: slash + 1,
+        filter: false,
+        options: conversions.map(type => ({
+          label: t('slash.' + type + '.name'),
+          apply(view, _option, from, to) {
+            const current = activeBlocks(view.state);
+            if (current) convertBlocks(view, current, type, { from: from - 1, to });
+          },
+        })),
+      };
+    }
+  }
+
   let afterText = false;
   if (!leadOnly) {
     const precedingChar = lead.slice(-1);
@@ -153,9 +177,21 @@ export function slashMenu(context: CompletionContext): CompletionResult | null {
     if (!afterText) return null;
   }
 
+  const options = rankBlockOptions(match[1], afterText ? applyBlockNewLine : applyBlock);
+  const ctx = context.state.facet(pageContextFacet);
+  const name = t('block.page');
+  if (ctx.pageId && !ctx.shareToken && !(line.number === 1 && /^# /.test(line.text)) && isLive(context.state) && !context.state.readOnly &&
+      context.state.field(subpage, false) === null &&
+      [name.toLowerCase(), 'page', 'subpage'].some(label => label.startsWith(query))) {
+    const index = query ? 0 : options.findIndex(option => option.folio?.icon === 'sitemap');
+    options.splice(Math.max(0, index), 0, {
+      label: name, folio: { icon: 'page', description: t('block.create') },
+      apply: (view, _option, from, to) => askForTitle(view, from - 1, to),
+    });
+  }
   return {
     from: context.pos - match[1].length,
-    options: rankBlockOptions(match[1], afterText ? applyBlockNewLine : applyBlock),
+    options,
     // We filter ourselves (see rankBlockOptions), so CodeMirror must not
     // filter again on top — and without `validFor` it re-queries this source
     // on every keystroke, which is what keeps our own ranking current.

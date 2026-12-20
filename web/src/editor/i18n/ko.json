@@ -1,4 +1,25 @@
 {
+  "block": {
+    "page": "페이지",
+    "pageTitle": "페이지 제목",
+    "create": "하위 페이지 만들기",
+    "today": "오늘",
+    "tomorrow": "내일",
+    "yesterday": "어제",
+    "sync": "동기화 블록 복사",
+    "copied": "복사됨",
+    "copyFailed": "복사하지 못했습니다",
+    "editSync": "동기화 블록 편집",
+    "stale": "원본이 변경되었습니다. 닫기 전에 편집한 내용을 복사하세요.",
+    "unlinked": "페이지를 만들었지만 링크를 삽입하지 못했습니다.",
+
+    "menu": "블록 메뉴",
+    "convert": "전환",
+    "duplicate": "복제",
+    "up": "위로 이동",
+    "down": "아래로 이동",
+    "delete": "삭제"
+  },
   "status": {
     "connected": "연결됨",
     "connecting": "연결 중",

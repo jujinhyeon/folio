@@ -1,4 +1,25 @@
 {
+  "block": {
+    "page": "Page",
+    "pageTitle": "Page title",
+    "create": "Create subpage",
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "yesterday": "Yesterday",
+    "sync": "Copy synced block",
+    "copied": "Copied",
+    "copyFailed": "Copy failed",
+    "editSync": "Edit synced block",
+    "stale": "The source changed. Copy your changes before closing.",
+    "unlinked": "The page was created. The link could not be inserted.",
+
+    "menu": "Block menu",
+    "convert": "Turn into",
+    "duplicate": "Duplicate",
+    "up": "Move up",
+    "down": "Move down",
+    "delete": "Delete"
+  },
   "status": {
     "connected": "connected",
     "connecting": "connecting",

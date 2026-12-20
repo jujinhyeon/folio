@@ -8,6 +8,7 @@
 .folio-editor,
 .cm-folio-completions,
 .cm-folio-paste-chooser,
+.folio-subpage,
 .cm-folio-preview,
 .cm-folio-format,
 .folio-emoji-pop,
@@ -88,6 +89,7 @@ html[data-width='wide'] .folio-editor {
       .folio-editor,
       .cm-folio-completions,
       .cm-folio-paste-chooser,
+      .folio-subpage,
       .cm-folio-preview,
       .cm-folio-format,
       .folio-emoji-pop,
@@ -142,6 +144,7 @@ html[data-width='wide'] .folio-editor {
     .folio-editor,
     .cm-folio-completions,
     .cm-folio-paste-chooser,
+    .folio-subpage,
     .cm-folio-preview,
     .cm-folio-format,
     .folio-emoji-pop,
@@ -4162,3 +4165,122 @@ html[data-theme='dark'] .folio-swatch--red { --sw-hl: #4a2131; --sw-badge: #4a21
   word-break: break-all;
 }
 
+
+.folio-block-handle,
+.folio-block-guide {
+  position: absolute;
+  z-index: 5;
+}
+
+.folio-block-handle {
+  width: 22px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  color: var(--folio-ed-muted);
+  background: transparent;
+  cursor: grab;
+}
+
+.folio-block-handle::before {
+  content: '';
+  display: block;
+  width: 12px;
+  height: 18px;
+  margin: auto;
+  background: radial-gradient(circle, currentColor 1.4px, transparent 1.6px) 0 0 / 6px 6px;
+}
+
+.folio-block-handle:hover,
+.folio-block-handle:active {
+  color: var(--folio-ed-fg);
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.folio-block-handle:active {
+  cursor: grabbing;
+}
+
+.folio-block-guide {
+  height: 3px;
+  border-radius: 2px;
+  pointer-events: none;
+  background: var(--folio-ed-accent);
+}
+
+.folio-block-selection .cm-selectionBackground,
+.folio-block-selection .cm-cursor {
+  visibility: hidden;
+}
+
+.folio-block-selection .cm-line.folio-selected-line {
+  background-image: linear-gradient(var(--folio-ed-selection), var(--folio-ed-selection));
+}
+
+.folio-subpage,
+.folio-sync-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px;
+}
+
+.folio-subpage input,
+.folio-sync-input {
+  color: inherit;
+  background: var(--folio-ed-surface);
+  border: 1px solid var(--folio-ed-border);
+  border-radius: 5px;
+  padding: 6px 8px;
+  max-width: 100%;
+}
+
+.folio-subpage button,
+.folio-sync-actions button {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--folio-ed-accent);
+  cursor: pointer;
+}
+
+.folio-sync {
+  border: 1px solid var(--folio-ed-accent);
+  border-radius: 6px;
+  padding: 8px 12px;
+}
+
+.folio-sync-actions {
+  padding: 4px 0 0;
+  font-size: 13px;
+  justify-content: space-between;
+}
+
+.folio-sync-actions button:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+.folio-sync-input {
+  width: 100%;
+}
+
+.cm-tooltip.folio-subpage {
+  color: var(--folio-ed-fg);
+  max-width: min(100%, var(--folio-ed-popmax));
+  background: var(--folio-ed-panel);
+  border: 1px solid var(--folio-ed-border);
+  border-radius: 8px;
+  box-shadow: var(--folio-ed-shadow);
+}
+
+.folio-sync > .folio-markdown,
+.folio-sync > .folio-markdown p:last-child {
+  padding: 0;
+  margin: 0;
+}
+
+.folio-sync-actions a {
+  overflow-wrap: anywhere;
+}

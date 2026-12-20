@@ -36,6 +36,45 @@ read it. Editors can click into the formatted text to type, with changes shared
 through the existing collaboration session. The same rule applies in page
 comparisons. Historical versions are read-only.
 
+**Working with blocks on desktop.** In a body block, press Escape or
+Cmd/Ctrl+A to select it. Press Cmd/Ctrl+A again for the document. Use
+Shift+Up/Down to extend the selection to adjacent siblings, or drag in
+the page margin. Dragging through text still selects text. Escape or Enter
+returns to editing. A list item includes its children. Shift+Enter inside
+a paragraph adds a Markdown hard break and keeps both lines in one block.
+
+Hover over a block and click the six dots for actions, or press Cmd/Ctrl+/.
+Drag the dots to the insertion line to reorder siblings. Alt+Up/Down moves
+the current block, Cmd/Ctrl+Shift+Up/Down moves a block selection and
+Cmd/Ctrl+D duplicates it. Tab nests a paragraph under a preceding paragraph
+or an item under another item. Shift+Tab lifts it one level.
+
+For single-line text, headings, top-level list items and simple quotes,
+choose **Turn into** from the block menu or type `/turn` at either end of
+the line. Choose text, a heading, a list type, a quote or a toggle.
+The page title and complex structures such as tables have no type menu.
+
+Drag a paragraph or list item next to a sibling at another depth to match
+its indentation. To make two columns, drag the handle of a single-line
+body paragraph to the left or right edge of another one. Release when
+the insertion line is vertical. The result is an editable columns table.
+
+At the start of a blank line, type `[]`, `>` or `"` and press Space for
+a task, a toggle or a quotation. Cmd/Ctrl+Enter checks a task or folds
+a toggle. Enter on an empty top-level task ends the list. Select text and
+press Cmd/Ctrl+K to link it. Cmd/Ctrl+Shift+K still opens the link picker.
+
+Type `/page`, select **Page**, enter a title and press Enter to create a
+child, link it and open it. The page tree command still lists children.
+Type `@` to choose a person, a page or a date. Today, tomorrow, yesterday
+and valid YYYY-MM-DD dates insert a calendar date in the author's local time.
+
+For a single-line paragraph separated by blank lines, choose **Copy synced
+block** and paste the reference on its own line in the same space.
+**Edit synced block** saves the change to the original paragraph. You need
+edit access to the source page. If the source changes while you edit, copy
+your draft before closing it. Share links have no synced editing controls.
+
 **What can be inserted** (with `/` or the toolbar): headings, lists (bulleted,
 numbered, checklist), a table, a code block, a **Mermaid diagram** (with a
 visual editor), an image, a link, a quote, **callouts** (`> [!NOTE]`, `tip`,
@@ -871,7 +910,7 @@ it exactly as they read a space with `instance` visibility.
 - **Full-text search** across documents and tables. A Korean, Chinese or
   Japanese word of two or more characters is also found inside a longer word:
   with a particle, in a compound or in text without spaces.
-- **Cmd+K** — quick switch between pages.
+- **Cmd+K** — switch between pages when no text is selected in the editor.
 - The space switcher has search and scrolls long lists inside its menu.
 - Recent pages, favorites (a star on a space and on a page), **backlinks**.
   The API returns one entry per link, with its syntax, anchor, line and the
