@@ -85,3 +85,9 @@ th { background: var(--subtle); font-weight: 650; }
   .bar { gap: .5rem; }
   .bar button { padding: .3rem .55rem; }
 }
+.actions { display: flex; gap: .5rem; margin-block: .5rem; }
+.actions button, .attachment { padding: .45rem .9rem; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: .5rem; cursor: pointer; }
+.actions button:hover, .attachment:hover { background: var(--hover); }
+.attachment { display: block; margin-block: .5rem; color: var(--link); }
+.page [role=status] { color: var(--amber-fg); }
+.page textarea { resize: vertical; box-sizing: border-box; width: 100%; min-height: 55vh; padding: 1rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--bg); color: var(--fg); font: 1rem/1.6 ui-monospace, monospace; }

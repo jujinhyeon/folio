@@ -4,6 +4,7 @@ import * as fsSync from 'node:fs';
 import { posix as pathPosix } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
+  OFFLINE_READER_ACCOUNT_HEADER,
   canvasConvertBodySchema,
   acceptInviteBodySchema,
   createInviteBodySchema,
@@ -1162,7 +1163,7 @@ export function registerRoutes(app: FastifyInstance): void {
     const { id } = request.params as { id: string };
     const entry = await storage.requireEntry(id);
     const role = await session.effectivePageRole(request.authUser!, entry);
-    return { role: role ?? null };
+    return { role: role ?? null, ...(request.headers[OFFLINE_READER_ACCOUNT_HEADER] ? { offlineWrite: true } : {}) };
   });
 
   /**
@@ -1206,10 +1207,16 @@ export function registerRoutes(app: FastifyInstance): void {
     return pageAccess.getInfo(request.authUser!, entry, role!);
   });
 
-  app.put('/api/pages/:id', async (request, reply) => {
+  app.put('/api/pages/:id', { bodyLimit: 10 * 1024 * 1024, preHandler: bindOfflineReaderAccount }, async (request, reply) => {
     const { id } = request.params as { id: string };
+    const offline = request.headers[OFFLINE_READER_ACCOUNT_HEADER] !== undefined;
+    if (offline) session.requireCookieAuth(request);
     const body = parseBody(updatePageBodySchema, request.body);
     const entry = await session.requirePageRole(request, id, 'editor');
+    if (offline && (entry.kind !== 'doc' || !body.baseRevision || body.markdown === undefined ||
+      Object.keys(request.body as object).some((key) => key !== 'baseRevision' && key !== 'markdown'))) {
+      throw badRequest('Offline changes require a document body and its original revision.');
+    }
     session.requireWriteScope(request);
     const user = request.authUser!;
 
@@ -1269,7 +1276,7 @@ export function registerRoutes(app: FastifyInstance): void {
       // A client-submitted frontmatter block (round 5's icon picker) is optional and
       // defensively detected — the Yjs body never carries one, so this is a no-op split
       // (whole string returned as `body`) for the normal collab-edit case.
-      const { icon: fmIcon, cover: fmCover, body: markdownBody } = storage.splitLeadingFrontmatter(body.markdown);
+      const { icon: fmIcon, cover: fmCover, body: markdownBody } = offline ? { body: body.markdown } : storage.splitLeadingFrontmatter(body.markdown);
       // Explicit icon/cover fields on the request body win over anything extracted
       // from a submitted frontmatter block: string sets, null clears, absent falls
       // through to whatever the frontmatter carried (itself just "preserve" if the

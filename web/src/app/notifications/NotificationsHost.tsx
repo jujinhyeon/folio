@@ -27,7 +27,13 @@ import { applyPagePropertiesFrame, cancelPendingBaseRefreshes, refreshAllPagePro
 export function NotificationsHost() {
   const queryClient = useQueryClient();
   // One request per application; the bell connects to the same key.
-  useNotifications();
+  const { data } = useNotifications();
+  useEffect(() => {
+    if (data === undefined) return;
+    const result = data.unread ? navigator.setAppBadge?.(data.unread) : navigator.clearAppBadge?.();
+    void result?.catch(() => {});
+  }, [data?.unread]);
+  useEffect(() => () => { void navigator.clearAppBadge?.().catch(() => {}); }, []);
 
   useEffect(() => {
     const controller = new AbortController();

@@ -2078,15 +2078,21 @@
   },
   "offline": {
     "reader": {
-      "saveMenu": "Save for offline reading…",
-      "saveTitle": "Save for offline reading?",
+      "saveMenu": "Save offline…",
+      "saveTitle": "Save offline?",
       "saveAction": "Save on this device",
-      "trustedDevice": "Save the current server copy on this trusted device. Anyone using this browser profile offline can read it until you remove it or sign out.",
-      "saved": "Saved for offline reading.",
+      "trustedDevice": "Anyone using this browser profile on this trusted device can read saved documents and attachments and edit documents you can edit. Changes sync when you reconnect. Signing out removes these copies and their unsynced drafts.",
+      "saved": "Saved on this device.",
       "saveFailed": "Could not save this document. Reconnect and check that offline reading is available in this browser.",
       "removeAction": "Remove offline copy",
       "removed": "Offline copy removed.",
-      "removeFailed": "Could not remove the offline copy."
+      "removeFailed": "Could not remove the offline copy.",
+      "pushOn": "Enable notifications on this device",
+      "pushOff": "Disable notifications on this device",
+      "pushError": "Check the site’s notification permissions and try again.",
+      "changes": "Offline changes",
+      "discard": "Discard draft",
+      "conflict": "The server copy changed or editing is no longer allowed. Copy your changes before removing this draft."
     },
     "pageUnavailable": "This page is not available offline: it has not been opened on this device yet. It will load by itself as soon as the connection is back.",
     "status": {

@@ -69,6 +69,7 @@ export function safeReturnPath(value: string | null | undefined): string | undef
 export function currentReturnTo(): string | undefined {
   if (typeof window === 'undefined') return undefined;
   const { pathname, search, hash } = window.location;
+  if (pathname === '/capture') return undefined;
   // `/login?returnTo=<path>` (the share page's "Sign in"): the page named there is where to come back to.
   if (pathname === '/login') return safeReturnPath(new URLSearchParams(search).get('returnTo'));
   if (!pathname.startsWith('/') || pathname.startsWith('//') || pathname === '/' || pathname === '/login') return undefined;

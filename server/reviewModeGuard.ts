@@ -117,6 +117,8 @@ export const REVIEW_EXEMPT_ROUTES: ReadonlyMap<string, ReviewExemptReason> = new
     'PUT /api/trash/settings',
     'POST /api/access-requests',
     'POST /api/notifications/read',
+    'PUT /api/notifications/push',
+    'DELETE /api/notifications/push',
     'POST /api/access-requests/:id/decision',
     'DELETE /api/me/chat-links/:id',
     'DELETE /api/admin/integrations/chat/links/:id',

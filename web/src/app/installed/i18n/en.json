@@ -1,0 +1,9 @@
+{
+  "install": "Install Folio",
+  "ios": "In Safari, tap Share, then Add to Home Screen.",
+  "installFailed": "Could not open the install prompt.",
+  "file": "Import Markdown",
+  "share": "Create a page from shared content",
+  "invalid": "Choose a nonempty UTF-8 Markdown file up to 4 MB.",
+  "empty": "There is no shared text or link to save."
+}

@@ -98,6 +98,13 @@ describe('GET /a/:sha/:filename — what an uploaded file is served as (F-04)', 
     await teardownSchema();
   });
 
+  it('confirms the account that requested an offline asset', async () => {
+    const { url } = await upload('note.txt', 'text/plain', Buffer.from('example'));
+    const read = (id: string) => app.inject({ url, headers: { cookie: editorCookie, 'x-folio-offline-account': id } });
+    expect((await read(editor.id)).headers['x-folio-offline-account']).toBe(editor.id);
+    expect((await read('changed')).statusCode).toBe(409);
+  });
+
   it('serves an uploaded SVG with the sandbox policy and nosniff, so opening it directly cannot run its script', async () => {
     const { url } = await upload('diagram.svg', 'image/svg+xml', Buffer.from(svgWithScript('plain-svg')));
     const res = await fetchAsset(url);

@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError } from '../api';
 import { forgetDeniedDocument, saveDocumentForOfflineReading, verifyOfflineDocuments } from './readerAccess';
 import * as store from './savedDocuments';
+import { refreshCopy } from './readerSync';
 import { offlineReaderReady } from './readerReady';
 
+vi.mock('./readerSync', async (actual) => ({ ...await actual<typeof import('./readerSync')>(), refreshCopy: vi.fn() }));
 vi.mock('./readerReady', () => ({ offlineReaderReady: vi.fn() }));
 vi.mock('./savedDocuments', () => ({
   DEFAULT_SESSION_TTL_MS: 30 * 86_400_000,
@@ -13,7 +15,7 @@ vi.mock('./savedDocuments', () => ({
 afterEach(() => vi.unstubAllGlobals());
 
 const account = 'alice';
-const page = { id: 'one', space: 'team', title: 'Notes', kind: 'doc', markdown: '# Saved on the server' } as const;
+const page = { id: 'one', space: 'team', title: 'Notes', kind: 'doc', bodyRevision: 'r1', markdown: '# Saved on the server' } as const;
 
 beforeEach(() => {
   vi.restoreAllMocks();
@@ -23,12 +25,12 @@ beforeEach(() => {
 describe('offline reading access', () => {
   it('saves only the current server Markdown after confirming the account and installed reader', async () => {
     vi.mocked(offlineReaderReady).mockResolvedValue(true);
+    vi.spyOn(api, 'getMyPageRole').mockResolvedValue({ role: 'editor', offlineWrite: true });
     const getPage = vi.spyOn(api, 'getPage').mockResolvedValue(page as Awaited<ReturnType<typeof api.getPage>>);
     await saveDocumentForOfflineReading(account, page.id, page.space);
     expect(getPage).toHaveBeenCalledWith(page.id, account);
-    // The first registration of the worker happens here, on the first save, not when the app opens.
     expect(offlineReaderReady).toHaveBeenCalledOnce();
-    expect(store.saveOfflineDocument).toHaveBeenCalledWith(account, { id: 'one', space: 'team', title: 'Notes', markdown: page.markdown, savedAt: expect.any(Number), verifiedAt: expect.any(Number) }, 30 * 86_400_000);
+    expect(store.saveOfflineDocument).toHaveBeenCalledWith(account, { id: 'one', space: 'team', title: 'Notes', version: expect.any(String), revision: 'r1', editable: true, markdown: page.markdown, savedAt: expect.any(Number), verifiedAt: expect.any(Number) }, 30 * 86_400_000);
   });
 
   it('requires an account acknowledgement on the response that supplied the Markdown', async () => {
@@ -59,7 +61,7 @@ describe('offline reading access', () => {
     await verifyOfflineDocuments(account, new AbortController().signal);
     expect(vi.mocked(store.removeOfflineDocument).mock.calls).toEqual([[account, 'role-revoked'], [account, 'forbidden'], [account, 'missing']]);
     // Only the copy the server just confirmed restarts its expiry clock.
-    expect(vi.mocked(store.markOfflineDocumentVerified).mock.calls).toEqual([[account, 'can-read']]);
+    expect(vi.mocked(refreshCopy).mock.calls).toEqual([[account, 'can-read', 'viewer', expect.any(AbortSignal)]]);
     expect(store.clearOfflineReaderAccount).not.toHaveBeenCalled();
   });
 

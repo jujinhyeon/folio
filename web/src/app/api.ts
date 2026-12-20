@@ -1,3 +1,4 @@
+import type { BrowserPushConfig, BrowserPushSubscription } from '@shared/contracts';
 import { isGuestReading } from './guestReading';
 import { setOfflineReaderAccount } from './offline/savedDocuments';
 import {
@@ -673,7 +674,7 @@ export const api = {
   getMovedPage: (space: string, id: string) =>
     request<PageMeta>(`/api/spaces/${encodeURIComponent(space)}/moved-page/${encodeURIComponent(id)}`),
 
-  getMyPageRole: (id: string, offlineAccount?: string, signal?: AbortSignal) => request<{ role: SpaceRole | null }>(`/api/pages/${encodeURIComponent(id)}/my-role`, { signal }, offlineAccount),
+  getMyPageRole: (id: string, offlineAccount?: string, signal?: AbortSignal) => request<{ role: SpaceRole | null; offlineWrite?: boolean }>(`/api/pages/${encodeURIComponent(id)}/my-role`, { signal }, offlineAccount),
 
   updatePageAccess: (id: string, body: UpdatePageAccessBody) =>
     request<PageAccessInfo>(`/api/pages/${encodeURIComponent(id)}/access`, { method: 'PUT', body: JSON.stringify(body) }),
@@ -1682,6 +1683,11 @@ export const api = {
   /** PATCH /api/comment-threads/:id — resolve or reopen. */
   setCommentThreadStatus: (threadId: string, status: CommentThreadStatus) =>
     request<CommentThread>(`/api/comment-threads/${encodeURIComponent(threadId)}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+
+  browserPushConfig: (account: string) => request<BrowserPushConfig>('/api/notifications/push', undefined, account),
+  enableBrowserPush: (account: string, subscription: BrowserPushSubscription) =>
+    request<{ ok: true }>('/api/notifications/push', { method: 'PUT', body: JSON.stringify(subscription) }, account),
+  removeBrowserPush: (account: string) => request<{ ok: true }>('/api/notifications/push', { method: 'DELETE' }, account),
 
   /** GET /api/notifications — up to 50 rows, newest first; `unread` is counted over ALL rows, not only the returned page. */
   listNotifications: () => request<NotificationListResponse>('/api/notifications'),

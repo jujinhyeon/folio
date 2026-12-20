@@ -152,6 +152,22 @@ describe('saved offline documents', () => {
     }
     await expect(first.evaluate((doc) => window.readerStore.saveOfflineDocument('alice', doc), document)).rejects.toThrow();
   });
+
+  it('protects drafts against stale tabs, read-only edits and accidental removal', async (ctx) => {
+    if (!browser) return ctx.skip();
+    const pin = { ...document, savedAt: Date.now(), editable: true, revision: 'v1', version: 'test' };
+    await first.evaluate(async (doc) => {
+      await window.readerStore.setOfflineReaderAccount('editor');
+      await window.readerStore.saveOfflineDocument('editor', doc);
+    }, pin);
+    await second.evaluate((doc) => window.readerStore.replaceSavedDocument('editor', doc, { ...doc, verifiedAt: Date.now() }), pin);
+    expect(await first.evaluate((doc) => window.readerStore.writeOfflineDraft({ ...doc, editable: false }, 'deny'), pin)).toBe(false);
+    expect(await first.evaluate((doc) => window.readerStore.writeOfflineDraft(doc, 'first'), pin)).toBe(true);
+    expect(await second.evaluate((doc) => window.readerStore.writeOfflineDraft(doc, 'second'), pin)).toBe(false);
+    await expect(second.evaluate(() => window.readerStore.removeOfflineDocument('editor', 'first', true))).rejects.toThrow();
+    expect((await first.evaluate(() => window.readerStore.savedForAccount('editor', 'first')))?.draft).toBe('first');
+    await first.evaluate(() => window.readerStore.clearOfflineDocuments());
+  });
 });
 
 it('fails a save when the browser cannot provide durable storage', async () => {

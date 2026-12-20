@@ -185,6 +185,14 @@ export interface TreeNode extends PageMeta {
 /** Optional precondition and response acknowledgement for an account-bound offline document read. */
 export const OFFLINE_READER_ACCOUNT_HEADER = 'x-folio-offline-account';
 
+export const browserPushSchema = z.object({
+  endpoint: z.string().url().max(2048),
+  keys: z.object({ p256dh: z.string().min(1).max(128), auth: z.string().min(1).max(64) }),
+});
+export type BrowserPushSubscription = z.infer<typeof browserPushSchema>;
+export type BrowserPushConfig = { publicKey: string; subscribed: boolean };
+export type BrowserPushMessage = { unread: number };
+
 /** Full page payload: markdown body (frontmatter stripped) for docs, svg source for boards. */
 export const pageDocSchema = pageMetaSchema.extend({
   wikiProperties: wikiPropertiesSchema.optional(),

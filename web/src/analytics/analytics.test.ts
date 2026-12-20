@@ -47,6 +47,7 @@ describe('posthogOptions', () => {
       persistence: 'sessionStorage',
       person_profiles: 'identified_only',
       autocapture: false,
+      disable_capture_url_hashes: true,
       respect_dnt: true,
       session_recording: { maskAllInputs: true },
     });

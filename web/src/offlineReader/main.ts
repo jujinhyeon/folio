@@ -18,12 +18,13 @@ const labels = bundles[lang];
 
 // The worker supplies this entry only for eligible navigations when the network fails. Its
 // physical build URL can also be opened directly; it must never be a second online reader.
-if (location.search || !(location.pathname === '/' || /^\/s\/[^/]+\/p\/[^/]+$/.test(location.pathname))) {
+if (location.pathname !== '/' && !location.pathname.startsWith('/s/')) {
   const home = document.createElement('a');
   home.href = '/';
   home.textContent = labels.open;
   root.append(home);
 } else {
+  const editing = () => !!root.querySelector('textarea:not([readonly])');
   let generation = 0;
   let readingOffline = false;
   function clear() {
@@ -38,16 +39,21 @@ if (location.search || !(location.pathname === '/' || /^\/s\/[^/]+\/p\/[^/]+$/.t
     try {
       // Copies not re-verified online within the session lifetime are gone for good.
       await pruneExpiredOfflineDocuments();
-      const address = parseDocumentPath(location.pathname);
+      const address = parseDocumentPath(location.pathname.replace(/\/$/, ''));
       let content;
-      if (location.pathname === '/') content = await listOfflineDocuments();
-      else if (address) content = await getOfflineDocument(address.space, address.id);
+      if (address) content = await getOfflineDocument(address.space, address.id);
+      else {
+        const space = location.pathname.split('/')[2];
+        const library = await listOfflineDocuments();
+        content = space ? library.filter((item) => item.space === decodeURIComponent(space)) : library;
+      }
       if (current === generation) renderReader(root, content, labels, lang);
     } catch {
       if (current === generation) root.textContent = labels.unavailable;
     }
   }
   function reconnect() {
+    if (editing()) return;
     clear();
     location.reload();
   }
@@ -63,18 +69,35 @@ if (location.search || !(location.pathname === '/' || /^\/s\/[^/]+\/p\/[^/]+$/.t
     return probe;
   }
   async function resume() {
+    if (editing()) return;
     if (await canReachServer()) reconnect();
-    else if (!document.hidden) await refresh();
+    else if (!document.hidden && !editing()) await refresh();
   }
-  subscribeOfflineDocuments(() => { if (readingOffline && !document.hidden) void refresh(); });
+  subscribeOfflineDocuments(async () => {
+    if (!readingOffline) return;
+    if (editing()) {
+      const address = parseDocumentPath(location.pathname.replace(/\/$/, ''));
+      if (address && (await getOfflineDocument(address.space, address.id))?.editable) return;
+    }
+    if (document.hidden) clear();
+    else void refresh();
+  });
+  window.addEventListener('beforeunload', (event) => {
+    if (editing()) { event.preventDefault(); event.returnValue = true; }
+  });
+  window.addEventListener('folio-draft-saved', () => { void refresh(); });
   window.addEventListener('online', reconnect);
   window.addEventListener('pagehide', clear);
   window.addEventListener('pageshow', (event) => {
     if (event.persisted) navigator.onLine ? reconnect() : void refresh();
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) clear();
-    else void resume();
+    root.hidden = document.hidden;
+    if (document.hidden) {
+      if (!editing()) clear();
+    } else {
+      void pruneExpiredOfflineDocuments().then(resume);
+    }
   });
   window.setInterval(() => { void canReachServer().then((reachable) => { if (reachable) reconnect(); }); }, 30_000);
   // A single failed navigation can reach this reader on a live network. Offer a retry
@@ -82,7 +105,7 @@ if (location.search || !(location.pathname === '/' || /^\/s\/[^/]+\/p\/[^/]+$/.t
   void canReachServer().then((reachable) => {
     if (!reachable) return refresh();
     const retry = document.createElement('a');
-    retry.href = location.pathname;
+    retry.href = location.pathname + location.search + location.hash;
     retry.textContent = labels.retry;
     root.replaceChildren(retry);
   });

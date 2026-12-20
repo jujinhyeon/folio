@@ -20,7 +20,7 @@ import { PageActionsMenu, type PageActionsMenuProps } from './PageActionsMenu';
 import '../i18n/register';
 
 vi.mock('../offline/savedDocuments', () => ({
-  hasOfflineDocument: vi.fn(), removeOfflineDocument: vi.fn(), subscribeOfflineDocuments: () => () => {},
+  savedForAccount: vi.fn(async () => undefined), hasOfflineDocument: vi.fn(), removeOfflineDocument: vi.fn(), subscribeOfflineDocuments: () => () => {},
 }));
 vi.mock('../offline/readerAccess', () => ({ saveDocumentForOfflineReading: vi.fn() }));
 
@@ -114,14 +114,14 @@ describe('PageActionsMenu', () => {
     vi.stubGlobal('navigator', { serviceWorker: {}, userAgent: navigator.userAgent });
     vi.mocked(hasOfflineDocument).mockResolvedValue(false);
     renderMenu({ canSaveOffline: true }, 'alice');
-    const save = screen.getByRole('menuitem', { name: 'Save for offline reading…' });
+    const save = screen.getByRole('menuitem', { name: 'Save offline…' });
     await waitFor(() => expect(save.getAttribute('aria-disabled')).toBeNull());
     fireEvent.click(save);
     expect(screen.queryByRole('menu')).toBeNull();
     expect(saveDocumentForOfflineReading).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog').textContent).toContain('trusted device');
     fireEvent.click(screen.getByRole('button', { name: 'Save on this device' }));
-    await screen.findByText('Saved for offline reading.');
+    await screen.findByText('Saved on this device.');
     expect(saveDocumentForOfflineReading).toHaveBeenCalledWith('alice', 'p1', 'team');
 
     vi.mocked(hasOfflineDocument).mockResolvedValue(true);
@@ -129,7 +129,7 @@ describe('PageActionsMenu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove offline copy' }));
     await screen.findByText('Offline copy removed.');
-    expect(removeOfflineDocument).toHaveBeenCalledWith('alice', 'p1');
+    expect(removeOfflineDocument).toHaveBeenCalledWith('alice', 'p1', true);
   });
 
   it.each([
@@ -143,7 +143,7 @@ describe('PageActionsMenu', () => {
     vi.stubGlobal('navigator', worker ? { serviceWorker: {}, userAgent: navigator.userAgent } : { userAgent: navigator.userAgent });
     vi.mocked(hasOfflineDocument).mockResolvedValue(false);
     renderMenu({ canSaveOffline: true }, 'alice');
-    expect(screen.queryByRole('menuitem', { name: 'Save for offline reading…' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Save offline…' })).toBeNull();
     cleanup();
     vi.mocked(hasOfflineDocument).mockResolvedValue(true);
     renderMenu({ canSaveOffline: true }, 'alice');

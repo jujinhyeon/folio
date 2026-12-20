@@ -1,12 +1,20 @@
 {
   "offline": "Folio est hors ligne",
   "library": "Documents enregistrés",
-  "empty": "Pour lire un document ici, ouvrez-le en ligne et choisissez Enregistrer pour lecture hors ligne dans son menu.",
+  "empty": "Ouvrez un document en ligne et choisissez Enregistrer hors connexion.",
   "missing": "Ce document n’a pas été enregistré sur cet appareil.",
-  "saved": "Copie en lecture seule enregistrée",
+  "saved": "Enregistré le",
   "retry": "Réessayer en ligne",
   "unavailable": "Les documents enregistrés n’ont pas pu être ouverts sur cet appareil.",
   "open": "Ouvrir Folio",
   "pill": "Hors ligne",
-  "hint": "Copies en lecture seule enregistrées sur cet appareil."
+  "hint": "Seuls les documents enregistrés sur cet appareil sont disponibles hors connexion.",
+  "edit": "Modifier le Markdown",
+  "save": "Enregistrer sur cet appareil",
+  "cancel": "Annuler",
+  "pending": "Les modifications seront synchronisées à la reconnexion.",
+  "conflict": "Le document a changé ou vous ne pouvez plus le modifier. Copiez vos modifications avant de supprimer le brouillon.",
+  "failed": "Échec de l’enregistrement. Copiez vos modifications avant de quitter.",
+  "incomplete": "Certaines pièces jointes nécessitent une connexion. Limite de 12 fichiers et 10 Mo par document.",
+  "notification": "Nouvelle notification"
 }

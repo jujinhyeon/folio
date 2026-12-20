@@ -1,12 +1,20 @@
 {
   "offline": "Folio is offline",
   "library": "Saved documents",
-  "empty": "To read a document here, open it online and choose Save for offline reading from its menu.",
+  "empty": "To get started, open a document online and choose Save offline.",
   "missing": "This document has not been saved on this device.",
-  "saved": "Read-only copy saved",
+  "saved": "Saved",
   "retry": "Try online again",
   "unavailable": "Saved documents could not be opened on this device.",
   "open": "Open Folio",
   "pill": "Offline",
-  "hint": "Read-only copies saved on this device."
+  "hint": "Only documents saved on this device are available offline.",
+  "edit": "Edit Markdown",
+  "save": "Save on this device",
+  "cancel": "Cancel",
+  "pending": "Changes will sync when you reconnect.",
+  "conflict": "The server copy changed or editing is no longer allowed. Copy your changes before removing this draft.",
+  "failed": "Could not save. Copy your changes before leaving.",
+  "incomplete": "Some attachments need a connection. Up to 12 files and 10 MB per document are available offline.",
+  "notification": "New notification"
 }

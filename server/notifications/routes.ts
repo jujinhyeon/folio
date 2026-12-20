@@ -34,6 +34,7 @@ import * as authStore from '../auth/store.js';
 import { parseBody } from '../validate.js';
 import * as store from './store.js';
 import * as dispatch from './dispatch.js';
+import { registerBrowserPushRoutes } from './browserPush.js';
 
 /** A PG unique index violation — here it is always access_requests_pending_uniq. */
 const PG_UNIQUE_VIOLATION = '23505';
@@ -237,6 +238,7 @@ export async function decideAccessRequest(actor: User, id: string, body: DecideA
 // ---------------------------------------------------------------------------
 
 export function registerNotificationRoutes(app: FastifyInstance): void {
+  registerBrowserPushRoutes(app);
   app.post('/api/access-requests', async (request, reply) => {
     session.requireCookieAuth(request);
     session.requireWriteScope(request);

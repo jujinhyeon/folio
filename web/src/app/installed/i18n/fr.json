@@ -1,0 +1,9 @@
+{
+  "install": "Installer Folio",
+  "ios": "Dans Safari, touchez Partager, puis Sur l’écran d’accueil.",
+  "installFailed": "Impossible d’ouvrir la fenêtre d’installation.",
+  "file": "Importer du Markdown",
+  "share": "Créer une page à partir du contenu partagé",
+  "invalid": "Choisissez un fichier Markdown UTF-8 non vide de 4 Mo maximum.",
+  "empty": "Aucun texte ni lien à enregistrer."
+}

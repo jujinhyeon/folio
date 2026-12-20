@@ -513,15 +513,29 @@ Folio keeps working when the connection does not.
 
 ### Reopen a saved document offline
 
-While signed in on a trusted device, choose **Save for offline reading** from a
-Markdown document’s menu. Folio stores the current server copy in this browser
-profile. To read it later without a connection, open its regular document link
-or launch Folio at its root address to see the list. You can install Folio from
-a supporting browser’s install menu or add it to the home screen.
+On a trusted device, choose **Save offline** from a Markdown document’s
+menu. Folio requests persistent storage and saves the current server copy in
+this browser profile. Open the document link, the space or Folio’s home page
+to find it again. The reader can download up to 12 local attachments totaling
+10 MiB per document. External media still need a connection.
 
-The saved copy is read-only. Its timestamp tells you when it was saved.
-Attachments and embedded media need a connection. The normal online editor
-and its queue of pending edits continue to work independently.
+If your last confirmed role permits editing, choose **Edit Markdown**, then
+**Save on this device**. Folio checks access on reconnect and sends changes
+against the revision you saved. If someone else changed the document or you
+can now only read it, open **Offline changes**, copy your draft and reconcile
+it manually. Discard the draft when you have finished. Signing out, switching
+accounts, losing read access or reaching the offline expiry removes local
+drafts too. The live editor keeps its own queue of pending edits.
+
+On supported devices, use the account menu to install Folio. App shortcuts
+open Markdown import and page comparison. Open a UTF-8 Markdown file of up
+to 4 MiB or share text and a link to Folio. Choose a writable space and
+confirm creation. These imports require a connection. Links of the form
+`web+folio:/s/team/p/page` open the corresponding internal document.
+
+Use the bell menu to enable notifications on this device. Supported systems
+show the unread count on the app icon. The browser controls notification
+permission, persistent storage, background draft sync and periodic refresh.
 
 Anyone using the same browser profile or installed app while offline can read
 its saved copies. Remove a copy from the document menu or sign out to clear

@@ -58,7 +58,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import * as fastifyStaticModule from '@fastify/static';
-import type { User } from '../shared/contracts.js';
+import { OFFLINE_READER_ACCOUNT_HEADER, type User } from '../shared/contracts.js';
+import { bindOfflineReaderAccount } from './auth/offlineReader.js';
 import * as session from './auth/session.js';
 import * as collab from './collab.js';
 import { query } from './db/pool.js';
@@ -489,6 +490,8 @@ export async function registerFileRoutes(app: FastifyInstance): Promise<void> {
 
       const shareToken = queryString(request.query, 'share');
       const publicSite = queryString(request.query, 'publicSite');
+      const offline = request.headers[OFFLINE_READER_ACCOUNT_HEADER] !== undefined;
+      if (offline && (shareToken || publicSite)) throw forbidden('Offline files require a signed-in reader.');
       if (shareToken) {
         const scope = await resolveShareScope(shareToken); // undefined for unknown OR revoked
         if (!scope) return reply.status(401).send({ error: 'invalid or revoked share token' });
@@ -503,9 +506,10 @@ export async function registerFileRoutes(app: FastifyInstance): Promise<void> {
         if (resolved) {
           request.authUser = resolved.user;
           request.tokenScopes = resolved.tokenScopes;
+          await bindOfflineReaderAccount(request, reply);
           setSentryUser(resolved.user.id);
           await requireSessionFileAccess(request, space, relPath);
-        } else if (await getPublicSpace(space)) {
+        } else if (!offline && await getPublicSpace(space)) {
           // No session, but the space is published (public sites): its public
           // pages and the files they reference are open to anyone.
           if (!(await publicMayReadFile(space, relPath))) return reply.status(403).send({ error: 'this file is not part of the public site' });

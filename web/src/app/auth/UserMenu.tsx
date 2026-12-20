@@ -17,6 +17,7 @@ import { ConfluenceImportDialog } from '../import/ConfluenceImportDialog';
 import { AssistantSettingsModal } from '../assistant/AssistantSettingsModal';
 import { useAssistantAccess } from '../admin/assistant/useAssistantAccess';
 import '../i18n/register';
+import { InstallItem } from '../installed/InstallItem';
 
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -105,6 +106,8 @@ export function UserMenu({ space = '' }: UserMenuProps) {
             >
               {t('auth.userMenu.settings')}
             </MenuItem>
+
+            <InstallItem close={close} />
 
             <SectionLabel>{t('auth.userMenu.sections.tools')}</SectionLabel>
             <MenuItem

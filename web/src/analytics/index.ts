@@ -64,6 +64,7 @@ export function posthogOptions(config: AnalyticsConfig, ids: Handoff | null) {
     person_profiles: 'identified_only' as const,
     respect_dnt: true,
     autocapture: false,
+    disable_capture_url_hashes: true,
     capture_pageview: 'history_change' as const,
     capture_pageleave: true,
     disable_surveys: true,

@@ -39,12 +39,16 @@ import { NewVersionNotice } from './ui/NewVersionNotice';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { PageCrashed } from './routes/PageCrashed';
 import './i18n/register';
+import { pwaSwitchedOff } from './offline/sessionLifetime';
+import './installed/window.css';
 
 // The settings page carries the CodeMirror CSS/HTML modes and the CSS sanitizer; only space admins ever open it, so it is a chunk of its own
 // (the public sites share this bundle with the app and should not pay for it).
 const SpaceSettingsPage = lazy(() => import('./settings/SpaceSettingsPage').then((m) => ({ default: m.SpaceSettingsPage })));
 // Graph view (16.10.2026): its own chunk — d3-force and the canvas load only when a graph is opened.
 const GraphPage = lazy(() => import('./graph/GraphPage').then((m) => ({ default: m.GraphPage })));
+
+const ImportPage = lazy(() => import('./installed/ImportPage'));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -187,6 +191,13 @@ function AuthenticatedRoutes() {
       <CompareProvider>
       <Routes>
         <Route path="/" element={<RootRedirect />} />
+        {!pwaSwitchedOff() && ['/open-markdown', '/capture', '/open-link'].map((path) => (
+          <Route key={path} path={path} element={
+            <Suspense fallback={<div className="p-8 text-sm">{t('ui.loading')}</div>}>
+              <ImportPage />
+            </Suspense>
+          } />
+        ))}
         {/* The welcome wizard on purpose, as a tour (the account menu links
             here). On a first run RootRedirect shows the same component. */}
         <Route path="/welcome" element={<Onboarding />} />

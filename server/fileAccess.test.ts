@@ -205,6 +205,14 @@ describe('F-01: GET /files/:space/* follows page access and the share boundary',
   });
 
   describe('session caller', () => {
+    it('confirms the account for offline repository files without falling back to public access', async () => {
+      const url = `/files/${space}/guide/diagram.png`;
+      const headers = { cookie: ownerCookie, 'x-folio-offline-account': owner.id };
+      expect((await app.inject({ url, headers })).headers['x-folio-offline-account']).toBe(owner.id);
+      expect((await app.inject({ url, headers: { ...headers, cookie: viewerCookie } })).statusCode).toBe(409);
+      expect((await app.inject({ url: url + '?share=guest', headers })).statusCode).toBe(403);
+    });
+
     it('a viewer cannot read the file of a page that page access hides from them (same verdict as the page API)', async () => {
       expect(await session.effectivePageRole((await authStore.findUserById(owner.id))!, secret)).toBe('editor');
       const res = await get(`/files/${space}/${secret.relPath}`, viewerCookie);

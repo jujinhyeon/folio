@@ -2149,15 +2149,21 @@
   },
   "offline": {
     "reader": {
-      "saveMenu": "Enregistrer pour lecture hors ligne…",
-      "saveTitle": "Enregistrer pour lecture hors ligne ?",
+      "saveMenu": "Enregistrer hors connexion…",
+      "saveTitle": "Enregistrer hors connexion ?",
       "saveAction": "Enregistrer sur cet appareil",
-      "trustedDevice": "Enregistrez la copie actuelle du serveur sur cet appareil de confiance. Toute personne utilisant ce profil de navigateur hors ligne pourra la lire jusqu’à ce que vous la retiriez ou que vous vous déconnectiez.",
-      "saved": "Enregistré pour lecture hors ligne.",
+      "trustedDevice": "Utilisez un appareil de confiance. Toute personne utilisant ce profil peut lire les documents et pièces jointes et modifier avec vos droits. Les modifications sont synchronisées à la reconnexion. La déconnexion supprime les copies et les brouillons non synchronisés.",
+      "saved": "Enregistré sur cet appareil.",
       "saveFailed": "Impossible d’enregistrer ce document. Reconnectez-vous et vérifiez que la lecture hors ligne est disponible dans ce navigateur.",
       "removeAction": "Retirer la copie hors ligne",
       "removed": "Copie hors ligne retirée.",
-      "removeFailed": "Impossible de retirer la copie hors ligne."
+      "removeFailed": "Impossible de retirer la copie hors ligne.",
+      "pushOn": "Activer les notifications sur cet appareil",
+      "pushOff": "Désactiver les notifications sur cet appareil",
+      "pushError": "Vérifiez les autorisations de notification et réessayez.",
+      "changes": "Modifications hors connexion",
+      "discard": "Supprimer le brouillon",
+      "conflict": "Le document a changé ou vous ne pouvez plus le modifier. Copiez vos modifications avant de supprimer le brouillon."
     },
     "pageUnavailable": "Cette page n’est pas disponible hors ligne : elle n’a pas encore été ouverte sur cet appareil. Elle se chargera d’elle-même dès le retour de la connexion.",
     "status": {

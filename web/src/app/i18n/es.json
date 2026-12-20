@@ -2149,15 +2149,21 @@
   },
   "offline": {
     "reader": {
-      "saveMenu": "Guardar para leer sin conexión…",
-      "saveTitle": "¿Guardar para leer sin conexión?",
+      "saveMenu": "Guardar sin conexión…",
+      "saveTitle": "¿Guardar sin conexión?",
       "saveAction": "Guardar en este dispositivo",
-      "trustedDevice": "Guarda la copia actual del servidor en este dispositivo de confianza. Cualquiera que use este perfil del navegador sin conexión podrá leerla hasta que la quites o cierres sesión.",
-      "saved": "Guardado para leer sin conexión.",
+      "trustedDevice": "Usa un dispositivo de confianza. Quien use este perfil podrá leer documentos y adjuntos y editar con tus permisos. Se sincronizan al reconectar. Cerrar sesión elimina las copias y los borradores pendientes.",
+      "saved": "Guardado en este dispositivo.",
       "saveFailed": "No se pudo guardar este documento. Vuelve a conectarte y comprueba que la lectura sin conexión esté disponible en este navegador.",
       "removeAction": "Quitar la copia sin conexión",
       "removed": "Copia sin conexión eliminada.",
-      "removeFailed": "No se pudo quitar la copia sin conexión."
+      "removeFailed": "No se pudo quitar la copia sin conexión.",
+      "pushOn": "Activar notificaciones en este dispositivo",
+      "pushOff": "Desactivar notificaciones en este dispositivo",
+      "pushError": "Revisa los permisos de notificaciones y vuelve a intentarlo.",
+      "changes": "Cambios sin conexión",
+      "discard": "Descartar borrador",
+      "conflict": "El documento cambió o ya no puedes editarlo. Copia tus cambios antes de eliminar el borrador."
     },
     "pageUnavailable": "Esta página no está disponible sin conexión: todavía no se ha abierto en este dispositivo. Se cargará sola en cuanto vuelva la conexión.",
     "status": {

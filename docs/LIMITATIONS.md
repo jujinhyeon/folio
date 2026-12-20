@@ -181,9 +181,14 @@ what is not there.
 
 14. **Offline mode covers documents and whiteboards** that were opened on the
     device before. Data tables, forms, file uploads and templates need a
-    connection. A fresh offline launch supports read-only copies of Markdown
-    documents explicitly saved on this device. Editing in a fresh session,
-    attachments and navigation through the full space tree require the server.
+    connection. After a fresh offline launch, only explicitly saved Markdown
+    documents are available. Editing requires previously confirmed write access.
+    Draft requests are limited to 10 MiB including JSON encoding. Attachments
+    beyond 12 local files or 10 MiB per document, external media and the full
+    space tree require a connection. Offline permissions can remain stale
+    until reconnection or expiry. Anyone using the same browser profile can
+    access these copies and edit writable documents. Device integration and
+    background execution depend on browser support and permission.
 
 ## Public sites
 

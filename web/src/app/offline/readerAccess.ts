@@ -1,6 +1,7 @@
 import { api, ApiError } from '../api';
 import { offlineReaderReady } from './readerReady';
-import { clearOfflineReaderAccount, listOfflineDocumentIds, markOfflineDocumentVerified, removeOfflineDocument, saveOfflineDocument } from './savedDocuments';
+import { clearOfflineReaderAccount, listOfflineDocumentIds, removeOfflineDocument, saveOfflineDocument } from './savedDocuments';
+import { collectFiles, canWriteOffline, refreshCopy, scheduleCopySync } from './readerSync';
 import { sessionLifetimeMs } from './sessionLifetime';
 
 export async function forgetDeniedDocument(account: string, id: string, error: unknown): Promise<void> {
@@ -17,8 +18,18 @@ export async function saveDocumentForOfflineReading(account: string, id: string,
     if (page?.id !== id || page.space !== space || page.kind !== 'doc' || typeof page.markdown !== 'string') {
       throw new Error('This page cannot be saved for offline reading.');
     }
+    const { role, offlineWrite } = await api.getMyPageRole(id, account);
+    if (!role) {
+      await removeOfflineDocument(account, id);
+      throw new Error('Access to this document ended.');
+    }
+    const files = await collectFiles(account, page.markdown);
     const now = Date.now();
-    await saveOfflineDocument(account, { id, space, title: page.title, markdown: page.markdown, savedAt: now, verifiedAt: now }, sessionLifetimeMs());
+    await saveOfflineDocument(account, {
+      id, space, title: page.title, markdown: page.markdown, savedAt: now, verifiedAt: now,
+      version: crypto.randomUUID(), revision: page.bodyRevision, editable: !!offlineWrite && !!page.bodyRevision && canWriteOffline(role), ...files,
+    }, sessionLifetimeMs());
+    void scheduleCopySync(true);
   } catch (error) {
     await forgetDeniedDocument(account, id, error);
     throw error;
@@ -34,11 +45,11 @@ export async function verifyOfflineDocuments(account: string, signal: AbortSigna
       const access = await api.getMyPageRole(id, account, signal);
       if (signal.aborted) return;
       if (access?.role === null) await removeOfflineDocument(account, id);
-      else await markOfflineDocumentVerified(account, id);
+      else if (access?.role) await refreshCopy(account, id, access.offlineWrite ? access.role : 'viewer', signal);
     } catch (error) {
       if (signal.aborted) return;
       await forgetDeniedDocument(account, id, error);
-      if (!(error instanceof ApiError) || error.status === 401 || error.status === 409 || error.status >= 500) return;
+      if (error instanceof ApiError && (error.status === 401 || error.status === 409)) return;
     }
   }
 }

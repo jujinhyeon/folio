@@ -10,7 +10,13 @@ self.addEventListener('install', (event) => {
   const requests = Object.entries(READER.assets).map(([path, integrity]) =>
     new Request(new URL(path, self.location.origin), { integrity, redirect: 'error', credentials: 'same-origin', cache: 'reload' }),
   );
-  event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll(requests)));
+  event.waitUntil(caches.open(cacheName).then(async (cache) => {
+    await cache.addAll(requests);
+    const shell = Object.entries(READER.shell).map(([path, integrity]) =>
+      new Request(new URL(path, self.location.origin), { integrity, redirect: 'error', credentials: 'same-origin', cache: 'force-cache' }),
+    );
+    try { await cache.addAll(shell); } catch { /* Only the reader is required for offline navigation. */ }
+  }));
 });
 
 self.addEventListener('activate', (event) => {
@@ -22,15 +28,30 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
-  if (request.method !== 'GET' || url.origin !== self.location.origin || url.search) return;
-  if (Object.hasOwn(READER.assets, url.pathname)) {
+  if (url.origin !== self.location.origin) return;
+  if (request.method === 'POST' && url.pathname === '/capture' && request.mode === 'navigate' && request.destination === 'document') {
+    event.respondWith(request.formData().then((form) => {
+      const params = new URLSearchParams();
+      for (const key of ['title', 'text', 'url']) {
+        const value = form.get(key);
+        if (typeof value === 'string') params.set(key, value);
+      }
+      return Response.redirect(new URL('/capture#' + params, url.origin), 303);
+    }));
+    return;
+  }
+  if (request.method !== 'GET') return;
+  const allowed = new Set(['via', 'view', 'thread', 'row', 'block', 'heading', 'mode']);
+  for (const key of url.searchParams.keys()) if (!allowed.has(key)) return;
+  if (url.search && !url.pathname.startsWith('/s/')) return;
+  if (Object.hasOwn(READER.assets, url.pathname) || Object.hasOwn(READER.shell, url.pathname)) {
     // Installation and module loads can send different Origin headers. Every response
     // here is pinned to the build's exact bytes, independent of its Vary header.
     event.respondWith(caches.open(cacheName).then(async (cache) => (await cache.match(url.href, { ignoreVary: true })) ?? fetch(request)));
     return;
   }
   if (request.mode !== 'navigate' || request.destination !== 'document') return;
-  if (url.pathname !== '/' && !/^\/s\/[^/]+\/p\/[^/]+$/.test(url.pathname)) return;
+  if (url.pathname !== '/' && !/^\/s\/[^/]+(?:\/(?:p\/[^/]+|home|d(?:\/.*)?))?\/?$/.test(url.pathname)) return;
   // A redeploy briefly makes the proxy answer 502/503/504; to the person that is the same as no network.
   const reader = () => new Response(READER.html, {
     headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' },

@@ -39,3 +39,15 @@ it('reads encoded route segments and treats malformed document links as missing'
   expect(parseDocumentPath('/s/my%20wiki/p/%c3%a9')).toEqual({ space: 'my wiki', id: 'é' });
   expect(parseDocumentPath('/s/my-wiki/p/%xx')).toBeUndefined();
 });
+
+it('offers Markdown editing only with edit permission, a revision and no conflict', () => {
+  const root = document.createElement('main');
+  renderReader(root, { ...note, revision: 'base', editable: false }, en, 'en');
+  expect(root.querySelector('.actions button')).toBeNull();
+  renderReader(root, { ...note, revision: 'base', editable: true, draft: 'local' }, en, 'en');
+  root.querySelector<HTMLButtonElement>('.actions button')?.click();
+  expect(root.querySelector('textarea')?.value).toBe('local');
+  renderReader(root, { ...note, revision: 'base', editable: true, draft: 'local', conflict: true }, en, 'en');
+  expect(root.querySelector('.actions button')).toBeNull();
+  expect(root.textContent).toContain(en.conflict);
+});

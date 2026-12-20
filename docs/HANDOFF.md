@@ -699,12 +699,26 @@ document in IndexedDB. On reconnect the client sends the id and the document
 state; the server writes the file from that state, so the open editor simply
 reconnects to the same document. Repeating the request is safe.
 
-Offline cold starts use the production service worker and a separate read-only
-viewer. Only the viewer’s build assets are precached. A failed root or document
-navigation can serve the viewer. Online navigation, authentication and API
-responses still go to the server. Explicitly saved Markdown snapshots live in
-a separate, account-scoped IndexedDB store. Logging out or switching accounts
-clears saved copies without touching Yjs edits waiting to sync.
+The production service worker installs on the first wiki visit. It caches
+the reader and separately tries the hashed app entry assets. Only failed
+home, space and document navigations with recognized parameters fall back
+to the reader. Private responses stay outside Cache Storage.
+
+Explicit saves put Markdown and limited same-origin attachments in an
+account-scoped IndexedDB store. The reader accepts drafts only for writable
+copies. On reconnect, readerSync checks the role and submits the original
+body revision and account header. A revision conflict or loss of write access
+keeps the draft for copying while read access lasts. Logout, account changes,
+revocation, expiry and disabling the PWA can remove these drafts. The Yjs
+queue remains separate. Background and periodic sync are optional.
+
+Migration 072 stores encrypted push credentials and session subscriptions.
+Web Push needs an HTTPS PUBLIC_URL and FOLIO_SECRET. Notifications carry
+the unread count. OS sharing uses POST to the worker, which passes the
+preview in a fragment. Signing in again may require sharing again. File
+launches and shared text require an explicit choice of destination and
+confirmation. Test real installation, device integrations and delivery on
+the target platforms before relying on them.
 
 ### Access
 

@@ -1,3 +1,4 @@
+import { bindOfflineReaderAccount } from './auth/offlineReader.js';
 import { markdownAssetHashes } from './markdownAssetReferences.js';
 import { pageAssetHashes } from './assetReferences.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
@@ -73,7 +74,7 @@ async function sendAsset(sha: string, reply: FastifyReply) {
 export function registerAssetRoute(app: FastifyInstance): void {
   const noStore = async (_request: unknown, reply: FastifyReply) => { reply.header('Cache-Control', 'private, no-store'); };
   app.get<{ Params: AssetParams; Querystring: { page?: string } }>(
-    '/a/:sha/:filename', { onRequest: [noStore, requireSession] }, async (request, reply) => {
+    '/a/:sha/:filename', { onRequest: [noStore, requireSession], preHandler: bindOfflineReaderAccount }, async (request, reply) => {
       const { sha } = request.params;
       if (!(await mayReadRaw(request.authUser!, sha, request.query.page))) throw notFound('asset');
       return sendAsset(sha, reply);

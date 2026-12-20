@@ -1,0 +1,23 @@
+@media (display-mode: window-controls-overlay) {
+  #root {
+    box-sizing: border-box;
+    padding-top: calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, 0px));
+  }
+
+  #root::before {
+    content: 'Folio';
+    position: fixed;
+    z-index: 85;
+    top: env(titlebar-area-y, 0px);
+    left: env(titlebar-area-x, 0px);
+    width: env(titlebar-area-width, 100%);
+    height: env(titlebar-area-height, 0px);
+    line-height: env(titlebar-area-height, 0px);
+    font-size: 12px;
+    text-align: center;
+    user-select: none;
+    overflow: hidden;
+    -webkit-app-region: drag;
+    app-region: drag;
+  }
+}

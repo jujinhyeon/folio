@@ -476,6 +476,14 @@ export async function resolveSession(token: string): Promise<SessionIdentity | u
   return { userId: row.user_id, ...(row.managed && { activitySessionExpiresAt: row.expires_at.toISOString() }) };
 }
 
+export async function activeSessionId(token: string, userId: string): Promise<string | undefined> {
+  const row = await queryOne<{ id: string }>(
+    'SELECT id FROM sessions WHERE token_hash = $1 AND user_id = $2 AND expires_at > clock_timestamp()',
+    [hashToken(token), userId],
+  );
+  return row?.id;
+}
+
 export async function resolveSessionUserId(token: string): Promise<string | undefined> {
   return (await resolveSession(token))?.userId;
 }

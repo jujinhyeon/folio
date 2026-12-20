@@ -1,3 +1,4 @@
+import { BrowserPush } from '../notifications/BrowserPush';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { createPortal } from 'react-dom';
@@ -310,6 +311,7 @@ export function NotificationsBell() {
             // z-[80] — as in Menu.tsx: above all floating surfaces, including the Folio AI panel.
             className="z-[80] w-[min(22rem,calc(100vw-1rem))] rounded-lg border border-neutral-200 bg-white p-1 shadow-lg dark:border-neutral-700 dark:bg-neutral-900"
           >
+            <BrowserPush />
             {items.length === 0 ? (
               // An empty feed is a normal state, not a failure: a short line is
               // better than an empty box that does not tell whether it is alive.

@@ -6,7 +6,12 @@ import { installStaleChunkListener } from './app/stale-chunk';
 import './styles.css';
 import { restoreTheme } from './theme';
 
+import { captureShareLaunch } from './app/installed/shareLaunch';
+import { maintainOfflineReader } from './app/offline/readerReady';
+
+captureShareLaunch();
 restoreTheme();
+if (document.querySelector('link[rel="manifest"],meta[name="folio-pwa"]')) void maintainOfflineReader();
 
 // A stale tab (open across a deploy) failing to load a hashed chunk is a
 // site-wide possibility, not just a mermaid/table/board thing — install this

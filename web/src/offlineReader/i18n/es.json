@@ -1,12 +1,20 @@
 {
   "offline": "Folio está sin conexión",
   "library": "Documentos guardados",
-  "empty": "Para leer un documento aquí, ábrelo con conexión y elige Guardar para leer sin conexión en su menú.",
+  "empty": "Abre un documento en línea y elige Guardar sin conexión.",
   "missing": "Este documento no se ha guardado en este dispositivo.",
-  "saved": "Copia de solo lectura guardada",
+  "saved": "Guardado el",
   "retry": "Intentar de nuevo con conexión",
   "unavailable": "No se pudieron abrir los documentos guardados en este dispositivo.",
   "open": "Abrir Folio",
   "pill": "Sin conexión",
-  "hint": "Copias de solo lectura guardadas en este dispositivo."
+  "hint": "Solo están disponibles los documentos guardados en este dispositivo.",
+  "edit": "Editar Markdown",
+  "save": "Guardar en este dispositivo",
+  "cancel": "Cancelar",
+  "pending": "Los cambios se sincronizarán al reconectar.",
+  "conflict": "El documento cambió o ya no puedes editarlo. Copia tus cambios antes de eliminar el borrador.",
+  "failed": "No se pudo guardar. Copia los cambios antes de salir.",
+  "incomplete": "Algunos adjuntos requieren conexión. Máximo de 12 archivos y 10 MB por documento.",
+  "notification": "Nueva notificación"
 }

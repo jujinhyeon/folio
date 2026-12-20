@@ -2149,15 +2149,21 @@
   },
   "offline": {
     "reader": {
-      "saveMenu": "Salvar para leitura offline…",
-      "saveTitle": "Salvar para leitura offline?",
+      "saveMenu": "Salvar offline…",
+      "saveTitle": "Salvar offline?",
       "saveAction": "Salvar neste dispositivo",
-      "trustedDevice": "Salve a cópia atual do servidor neste dispositivo confiável. Qualquer pessoa que usar este perfil do navegador offline poderá lê-la até você removê-la ou sair.",
-      "saved": "Salvo para leitura offline.",
+      "trustedDevice": "Use um dispositivo confiável. Quem usar este perfil poderá ler documentos e anexos e editar com suas permissões. As alterações serão sincronizadas ao reconectar. Ao sair, as cópias e os rascunhos pendentes serão removidos.",
+      "saved": "Salvo neste dispositivo.",
       "saveFailed": "Não foi possível salvar este documento. Reconecte-se e verifique se a leitura offline está disponível neste navegador.",
       "removeAction": "Remover cópia offline",
       "removed": "Cópia offline removida.",
-      "removeFailed": "Não foi possível remover a cópia offline."
+      "removeFailed": "Não foi possível remover a cópia offline.",
+      "pushOn": "Ativar notificações neste dispositivo",
+      "pushOff": "Desativar notificações neste dispositivo",
+      "pushError": "Verifique as permissões de notificação e tente novamente.",
+      "changes": "Alterações offline",
+      "discard": "Excluir rascunho",
+      "conflict": "O documento mudou ou você não tem mais permissão para editar. Copie as alterações antes de excluir o rascunho."
     },
     "pageUnavailable": "Esta página não está disponível offline: ela ainda não foi aberta neste dispositivo. Ela será carregada sozinha assim que a conexão voltar.",
     "status": {

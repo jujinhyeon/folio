@@ -1,10 +1,22 @@
-/** A read-only snapshot explicitly saved on this device, separate from pending edits. */
+export interface OfflineFile {
+  path: string;
+  name: string;
+  data: Blob;
+}
+
 export interface SavedDocument {
   id: string;
   space: string;
   title: string;
   markdown: string;
   savedAt: number;
+  revision?: string;
+  editable?: boolean;
+  version?: string;
+  draft?: string;
+  conflict?: boolean;
+  files?: OfflineFile[];
+  incomplete?: boolean;
   /**
    * Last time the server confirmed online that this account still has access. Copies saved before
    * this field existed have none: their `savedAt` stands in for it.
@@ -57,7 +69,7 @@ function changed(): void {
     const sender = channel ?? new BroadcastChannel(CHANNEL);
     sender.postMessage(null);
     if (!channel) sender.close();
-  } else {
+  } else if (typeof localStorage !== 'undefined') {
     // Older browsers deliver storage events to the other windows on the origin.
     try {
       localStorage.setItem(CHANNEL, 'changed');
@@ -145,7 +157,11 @@ export async function saveOfflineDocument(accountId: string, doc: SavedDocument,
   await withAccount('readwrite', (owner, account, docs) => {
     if (owner !== accountId || !owner) throw new Error('The offline reader account has changed');
     if (sessionTtlMs) account.put(sessionTtlMs, SESSION_TTL_KEY);
-    return docs.put(doc);
+    const current = docs.get(doc.id);
+    current.onsuccess = () => {
+      if (current.result?.draft !== undefined) docs.transaction.abort();
+      else docs.put(doc);
+    };
   });
   changed();
 }
@@ -192,10 +208,14 @@ export async function pruneExpiredOfflineDocuments(now = Date.now()): Promise<nu
   return result.removed;
 }
 
-export async function removeOfflineDocument(accountId: string, id: string): Promise<void> {
+export async function removeOfflineDocument(accountId: string, id: string, protectDraft = false): Promise<void> {
   const removed = await withAccount('readwrite', (owner, _account, docs) => {
     if (!owner || owner !== accountId) return false;
-    docs.delete(id);
+    const read = docs.get(id);
+    read.onsuccess = () => {
+      if (protectDraft && read.result?.draft !== undefined) docs.transaction.abort();
+      else docs.delete(id);
+    };
     return true;
   });
   if (removed) changed();
@@ -235,4 +255,41 @@ export async function listOfflineDocumentIds(accountId: string): Promise<string[
   const keys = await withAccount<IDBValidKey[]>('readonly', (owner, _account, docs) =>
     owner && owner === accountId ? docs.getAllKeys() : []);
   return keys.map(String);
+}
+
+export function offlineOwner(): Promise<string | null> {
+  return withAccount('readonly', (owner) => owner);
+}
+
+export function savedForAccount(accountId: string, id: string): Promise<SavedDocument | undefined> {
+  return withAccount('readonly', (owner, _, docs) => owner === accountId ? docs.get(id) : undefined);
+}
+
+export async function replaceSavedDocument(accountId: string, previous: SavedDocument, next: SavedDocument): Promise<boolean> {
+  const result = { updated: false };
+  await withAccount('readwrite', (owner, _, docs) => {
+    if (owner !== accountId || previous.id !== next.id) return;
+    const read = docs.get(previous.id);
+    read.onsuccess = () => {
+      const current: SavedDocument | undefined = read.result;
+      if (!current || current.version !== previous.version || current.savedAt !== previous.savedAt) return;
+      const unchanged = current.revision === next.revision && current.draft === next.draft &&
+        current.editable === next.editable && current.conflict === next.conflict && current.space === next.space;
+      docs.put({ ...next, version: unchanged && current.version ? current.version : crypto.randomUUID() });
+      result.updated = true;
+    };
+  });
+  if (result.updated) changed();
+  return result.updated;
+}
+
+export async function writeOfflineDraft(doc: SavedDocument, markdown: string): Promise<boolean> {
+  if (!doc.editable || !doc.revision || !doc.version || doc.conflict) return false;
+  await pruneExpiredOfflineDocuments();
+  const account = await offlineOwner();
+  if (!account) return false;
+  if (new Blob([JSON.stringify({ markdown, baseRevision: doc.revision })]).size > 10 * 1024 * 1024) return false;
+  const current = await savedForAccount(account, doc.id);
+  if (!current || current.version !== doc.version || !current.editable || current.conflict) return false;
+  return replaceSavedDocument(account, current, { ...current, draft: markdown, conflict: false });
 }

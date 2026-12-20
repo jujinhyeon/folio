@@ -16,12 +16,12 @@ function worker(network: typeof fetch) {
   const deleted = vi.fn(async () => true);
   const script = readFileSync(new URL('./worker.js', import.meta.url), 'utf8');
   runInNewContext(script, {
-    READER: { version: 'build1', html, assets: { [path]: integrity } },
+    READER: { version: 'build1', html, assets: { [path]: integrity }, shell: { "/assets/app.js": integrity } },
     self: {
       location: new URL(origin), addEventListener: (type: string, fn: (event: object) => void) => listeners.set(type, fn),
       skipWaiting, clients: { claim },
     },
-    URL, Request, Response, fetch: network, caches: { open: async () => cache, keys: async () => ['folio-offline-reader-old', 'folio-offline-reader-build1', 'other'], delete: deleted },
+    URL, URLSearchParams, Request, Response, fetch: network, caches: { open: async () => cache, keys: async () => ['folio-offline-reader-old', 'folio-offline-reader-build1', 'other'], delete: deleted },
   });
   return {
     cache, skipWaiting, claim, deleted,
@@ -38,7 +38,7 @@ function worker(network: typeof fetch) {
     request(path: string, mode = 'navigate', method = 'GET', destination = 'document') {
       let response: Promise<Response> | undefined;
       listeners.get('fetch')!({
-        request: { mode, method, destination, url: new URL(path, origin).href },
+        request: { mode, method, destination, formData: async () => new URLSearchParams('text=hello&extra=hidden'), url: new URL(path, origin).href },
         respondWith: (p: Promise<Response>) => { response = p; },
       });
       return response;
@@ -47,21 +47,30 @@ function worker(network: typeof fetch) {
 }
 
 describe('the offline reader service worker', () => {
-  it('installs only the fingerprinted reader assets and fails on redirects or integrity mismatches', async () => {
+  it('installs the reader and separately caches the fingerprinted application shell', async () => {
     const w = worker(fetch);
     await w.install();
+    expect(w.cache.addAll.mock.calls[1][0]).toMatchObject([{ url: origin + '/assets/app.js', integrity }]);
     expect(w.cache.addAll.mock.calls[0][0]).toMatchObject([{ url: origin + path, redirect: 'error', integrity }]);
+  });
+
+  it('keeps shared text out of network requests', async () => {
+    const network = vi.fn();
+    const response = await worker(network).request('/capture', 'navigate', 'POST');
+    expect(response?.status).toBe(303);
+    expect(response?.headers.get('location')).toBe(origin + '/capture#text=hello');
+    expect(network).not.toHaveBeenCalled();
   });
 
   it('offers the built reader for a normal document or home navigation if the network fails', async () => {
     const w = worker(vi.fn().mockRejectedValue(new TypeError('offline')));
-    for (const url of ['/', '/s/field-notes/p/doc-123']) {
+    for (const url of ['/', '/s/field-notes', '/s/field-notes/d/work', '/s/field-notes/p/doc-123', '/s/field-notes/p/doc-123?via=share', '/s/field-notes/p/doc-123?view=1', '/s/field-notes/p/doc-123?thread=x']) {
       const response = await w.request(url);
       expect(await response?.text()).toEqual(html);
       expect(response?.headers.get('cache-control')).toBe('no-store');
     }
     expect(await (await w.request(path, 'cors'))?.text()).toBe('compiled reader');
-    for (const url of ['/api/auth/state', '/auth/callback', '/share/token', '/public/wiki', '/s/a/p/b?signin=1', '/?code=1', '/s/a/p/b/more', 'https://elsewhere.example/']) {
+    for (const url of ['/api/auth/state', '/auth/callback', '/share/token', '/public/wiki', '/s/a/p/b?signin=1', '/s/a/p/b?via=share&code=x', '/capture?text=a', '/open-markdown', '/open-link', '/?code=1', '/s/a/p/b/more', 'https://elsewhere.example/']) {
       expect(w.request(url), url).toBeUndefined();
     }
     expect(w.request('/', 'cors')).toBeUndefined();
@@ -81,7 +90,7 @@ describe('the offline reader service worker', () => {
   it('treats a proxy 502/503/504 during a redeploy like a lost network', async () => {
     for (const status of [502, 503, 504]) {
       const w = worker(vi.fn().mockResolvedValue(new Response('Bad gateway', { status })));
-      for (const url of ['/', '/s/field-notes/p/doc-123']) {
+      for (const url of ['/', '/s/field-notes', '/s/field-notes/d/work', '/s/field-notes/p/doc-123', '/s/field-notes/p/doc-123?via=share', '/s/field-notes/p/doc-123?view=1', '/s/field-notes/p/doc-123?thread=x']) {
         const response = await w.request(url);
         expect(await response?.text(), `${status} ${url}`).toEqual(html);
       }

@@ -275,10 +275,12 @@ On a train, on a plane, on bad hotel Wi-Fi — keep writing.
   connection returns — at the same address, with no duplicates.
 - Nothing is lost if you switch pages or close the tab.
 - An indicator in the header shows what is waiting to be sent.
-- On a trusted device, open a Markdown document’s menu and choose **Save for
-  offline reading**. You can close Folio and reopen its address or the document
-  link offline to read the saved copy. On supported browsers, install Folio
-  from the browser menu or add it to your home screen (thanks @HarryJhin, #27).
+- On a trusted device, choose **Save offline** in a Markdown document’s
+  menu. Reopen Folio or the same link to find the saved copy. If you can
+  edit the document, you can save a Markdown draft and sync it when you
+  reconnect. Check **Offline changes** for conflicts before signing out.
+  Install Folio from the account menu where available or add it to your
+  home screen (thanks @HarryJhin, #27).
 
 ![Writing a new page without a connection](docs/images/offline.png)
 

@@ -4,6 +4,8 @@ The fork now uses `main` for development and upstream merges. It includes upstre
 
 ## Unreleased
 
+- Install Folio from the account menu on supported browsers. Open Markdown files, receive shared text and links, and enable device notifications. The offline reader now opens saved spaces, refreshes saved documents and downloads selected attachments. Editors can save Markdown drafts offline and recover conflicting changes without overwriting the server copy.
+
 - Shift+Enter keeps paragraph lines together as one block. The live editor can create linked subpages with `/page`, suggest pages and dates with `@`, and turn a text selection into a link with Cmd/Ctrl+K. Type `[]`, `>` or `"` followed by Space for a task, toggle or quote. Cmd/Ctrl+Enter checks tasks and folds toggles.
 - Drag a paragraph beside another to make columns. Drag paragraphs and list items between levels. Copy a synced paragraph from the block menu to edit the same source from another location with source edit access.
 

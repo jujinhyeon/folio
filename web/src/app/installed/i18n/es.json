@@ -1,0 +1,9 @@
+{
+  "install": "Instalar Folio",
+  "ios": "En Safari, pulsa Compartir y luego Añadir a pantalla de inicio.",
+  "installFailed": "No se pudo abrir la ventana de instalación.",
+  "file": "Importar Markdown",
+  "share": "Crear una página con el contenido compartido",
+  "invalid": "Elige un archivo Markdown UTF-8 no vacío de hasta 4 MB.",
+  "empty": "No hay texto ni enlaces que guardar."
+}

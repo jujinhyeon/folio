@@ -1,12 +1,20 @@
 {
   "offline": "O Folio está offline",
   "library": "Documentos salvos",
-  "empty": "Para ler um documento aqui, abra-o online e escolha Salvar para leitura offline no menu dele.",
+  "empty": "Abra um documento online e escolha Salvar offline.",
   "missing": "Este documento não foi salvo neste dispositivo.",
-  "saved": "Cópia somente leitura salva",
+  "saved": "Salvo em",
   "retry": "Tentar online novamente",
   "unavailable": "Não foi possível abrir os documentos salvos neste dispositivo.",
   "open": "Abrir o Folio",
   "pill": "Offline",
-  "hint": "Cópias somente leitura salvas neste dispositivo."
+  "hint": "Apenas documentos salvos neste dispositivo estão disponíveis offline.",
+  "edit": "Editar Markdown",
+  "save": "Salvar neste dispositivo",
+  "cancel": "Cancelar",
+  "pending": "As alterações serão sincronizadas ao reconectar.",
+  "conflict": "O documento mudou ou você não tem mais permissão para editar. Copie as alterações antes de excluir o rascunho.",
+  "failed": "Não foi possível salvar. Copie as alterações antes de sair.",
+  "incomplete": "Alguns anexos exigem conexão. Até 12 arquivos e 10 MB por documento.",
+  "notification": "Nova notificação"
 }

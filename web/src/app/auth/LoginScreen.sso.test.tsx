@@ -191,6 +191,11 @@ describe('LoginScreen: single sign-on returns to the page the person opened', ()
     expect(currentReturnTo()).toBeUndefined();
   });
 
+  it('keeps shared content out of the sign-in URL', () => {
+    window.history.replaceState({}, '', '/capture#text=private');
+    expect(ssoStartUrl('corp')).toBe('/api/auth/oidc/corp/start');
+  });
+
   it('drops a stale authError from the returnTo', () => {
     window.history.replaceState({}, '', `${DEEP}?authError=denied&tab=history`);
     expect(currentReturnTo()).toBe(`${DEEP}?tab=history`);

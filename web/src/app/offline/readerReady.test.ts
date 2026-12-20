@@ -30,10 +30,10 @@ afterEach(() => {
 });
 
 describe('maintainOfflineReader (runs on every app mount)', () => {
-  it('does not register a worker for someone with no saved documents and no registration', async () => {
+  it('prepares the offline shell before the first document is saved', async () => {
     const sw = serviceWorker();
     await maintainOfflineReader();
-    expect(sw.register).not.toHaveBeenCalled();
+    expect(sw.register).toHaveBeenCalledOnce();
   });
 
   it('only checks for a new worker version when one is already registered', async () => {

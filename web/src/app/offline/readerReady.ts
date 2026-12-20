@@ -1,16 +1,10 @@
-import { listOfflineDocuments, pruneExpiredOfflineDocuments } from './savedDocuments';
+import { pruneExpiredOfflineDocuments } from './savedDocuments';
 import { pwaSwitchedOff } from './sessionLifetime';
 
 export function canRegisterOfflineReader(): boolean {
   return import.meta.env.PROD && window.isSecureContext && 'serviceWorker' in navigator && !pwaSwitchedOff();
 }
 
-/**
- * Keeps the worker current without installing one for people who never asked for it: the first
- * registration happens when a document is saved for offline reading (readerAccess.ts). With the
- * server switch off (FOLIO_PWA=off) any registration is removed instead; the replacement worker
- * the server then serves at /sw.js does the same for browsers that never open the app again.
- */
 export async function maintainOfflineReader(): Promise<void> {
   try {
     if (!import.meta.env.PROD || !window.isSecureContext || !('serviceWorker' in navigator)) return;
@@ -25,10 +19,10 @@ export async function maintainOfflineReader(): Promise<void> {
       if (typeof indexedDB !== 'undefined') indexedDB.deleteDatabase('folio-offline-reader');
       return;
     }
-    await pruneExpiredOfflineDocuments();
+    await pruneExpiredOfflineDocuments().catch(() => {});
     const registration = await navigator.serviceWorker.getRegistration('/');
     if (registration) await registration.update();
-    else if ((await listOfflineDocuments()).length) await offlineReaderReady();
+    else await offlineReaderReady();
   } catch {
     // Storage or the network may be unavailable; the online wiki does not depend on this.
   }

@@ -1,3 +1,4 @@
+import { attachments, documentActions } from './actions';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
@@ -129,11 +130,12 @@ export function renderReader(root: HTMLElement, content: SavedDocumentSummary[] 
     page.append(missing);
     return;
   }
+  documentActions(page, doc, labels);
   const savedAt = new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeStyle: 'short' }).format(doc.savedAt);
   const note = element('small', labels.saved + ' ' + savedAt);
   note.className = 'meta';
   const article = document.createElement('article');
-  article.innerHTML = String(markdown.processSync(stripFrontmatter(doc.markdown)));
+  article.innerHTML = String(markdown.processSync(stripFrontmatter(doc.draft ?? doc.markdown)));
   // Most Folio documents open with their own `# Title`, which the app shows as the page title;
   // printing doc.title above it would show the title twice.
   const leading = article.firstElementChild;
@@ -143,4 +145,5 @@ export function renderReader(root: HTMLElement, content: SavedDocumentSummary[] 
   } else {
     page.append(element('h1', doc.title), note, article);
   }
+  attachments(page, doc, labels);
 }

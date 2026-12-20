@@ -12,6 +12,7 @@
  */
 import * as store from './store.js';
 import * as socket from './socket.js';
+import { sendBrowserPush } from './browserPush.js';
 import * as authStore from '../auth/store.js';
 import * as session from '../auth/session.js';
 import * as storage from '../storage.js';
@@ -35,10 +36,14 @@ async function push(inserted: store.InsertedNotification[]): Promise<void> {
   const items = await store.listNotificationsByIds(inserted.map((n) => n.id));
   const byId = new Map(items.map((item) => [item.id, item]));
 
+  const recipients: string[] = [];
   for (const row of inserted) {
     const item = byId.get(row.id);
-    if (item) socket.sendToUser(row.userId, { type: 'notification', item });
+    if (!item) continue;
+    socket.sendToUser(row.userId, { type: 'notification', item });
+    recipients.push(row.userId);
   }
+  void sendBrowserPush(recipients).catch(() => {});
 }
 
 /**

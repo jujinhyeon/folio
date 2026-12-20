@@ -4,6 +4,7 @@ import { BookOpen, Check, ClipboardList, Columns2, Download, ExternalLink, Histo
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AuthState } from '@shared/contracts';
+import { DraftReview } from '../offline/DraftReview';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { useToast } from '../ui/Toast';
 import { canRegisterOfflineReader } from '../offline/readerReady';
@@ -85,6 +86,7 @@ export function PageActionsMenu(props: PageActionsMenuProps) {
     if (!offlineAccount || !pageId || saving) return;
     setSaving(true);
     try {
+      void navigator.storage?.persist?.().catch(() => {});
       await saveDocumentForOfflineReading(offlineAccount, pageId, props.space);
       showToast(t('offline.reader.saved'), 'info');
     } catch {
@@ -98,7 +100,8 @@ export function PageActionsMenu(props: PageActionsMenuProps) {
   // navigation to the new form happens after the request settles.
   const createForm = useCreateFormFromTable(pageId ?? '', props.space);
   return (
-    <div ref={anchorRef} className="shrink-0">
+    <div ref={anchorRef} className="flex shrink-0 items-center">
+      {pageId && offlineAccount && !pwaSwitchedOff() && <DraftReview key={JSON.stringify([offlineAccount, pageId])} account={offlineAccount} pageId={pageId} />}
       <Menu
         triggerLabel={t('header.moreActions')}
         align="right"
@@ -333,7 +336,7 @@ function OfflineRow({ account, pageId, close, onSave }: { account: string; pageI
       disabled={saved === undefined} onSelect={() => {
         close();
         if (saved) {
-          void removeOfflineDocument(account, pageId)
+          void removeOfflineDocument(account, pageId, true)
             .then(() => showToast(t('offline.reader.removed'), 'info'))
             .catch(() => showToast(t('offline.reader.removeFailed')));
         } else onSave();

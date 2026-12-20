@@ -129,6 +129,7 @@ function occurrences(haystack: string, needle: string): number {
 describe('POST /api/pages with a client id and Y.Doc (real PG + real files, fastify inject)', () => {
   let teardownSchema: () => Promise<void>;
   let app: FastifyInstance;
+  let editorId: string;
   let editorCookie: string;
   let viewerCookie: string;
   let spaceA: string;
@@ -143,6 +144,7 @@ describe('POST /api/pages with a client id and Y.Doc (real PG + real files, fast
     teardownSchema = await setUpTestSchema();
     const editor = await authStore.createUser({ email: `offline-editor-${Date.now()}@test.local`, name: 'Editor', passwordHash: 'x', isAdmin: false });
     const viewer = await authStore.createUser({ email: `offline-viewer-${Date.now()}@test.local`, name: 'Viewer', passwordHash: 'x', isAdmin: false });
+    editorId = editor.id;
     editorCookie = `${session.SESSION_COOKIE_NAME}=${(await authStore.createSession(editor.id)).token}`;
     viewerCookie = `${session.SESSION_COOKIE_NAME}=${(await authStore.createSession(viewer.id)).token}`;
 
@@ -172,6 +174,24 @@ describe('POST /api/pages with a client id and Y.Doc (real PG + real files, fast
   // behind by typing at the end of "# Title\n\n", and it is the shape that used
   // to make bindState think the file had "moved on" and replace the whole body.
   const TYPED = '# Retyped Title\n\nWritten with no network.';
+
+  it('binds an offline edit to the current account, document and revision', async () => {
+    const page = await storage.createPage({ space: spaceA, parentPath: '', title: 'Draft', kind: 'doc' });
+    const url = `/api/pages/${page.id}`;
+    const headers = { cookie: editorCookie, 'x-folio-offline-account': editorId };
+    const { bodyRevision } = (await app.inject({ url, headers })).json();
+    const payload = { markdown: '# From my device\n', baseRevision: bodyRevision };
+    const put = (data: object, cookie = editorCookie) =>
+      app.inject({ url, method: 'PUT', payload: data, headers: { ...headers, cookie } });
+    expect((await put(payload, viewerCookie)).statusCode).toBe(409);
+    expect((await put({ markdown: payload.markdown })).statusCode).toBe(400);
+    expect((await put({ ...payload, order: 1 })).statusCode).toBe(400);
+    const saved = await put(payload);
+    expect(saved.statusCode).toBe(200);
+    expect(saved.headers['x-folio-offline-account']).toBe(editorId);
+    expect((await put({ ...payload, markdown: 'Stale' })).json().code).toBe('revision_conflict');
+    expect((await app.inject({ url, headers })).json().markdown).toBe(payload.markdown);
+  });
 
   it('doc: the page gets the client id, the file is written from the Y.Text, and ydoc_state holds the client bytes', async () => {
     const id = ulid();
