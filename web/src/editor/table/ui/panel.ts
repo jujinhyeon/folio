@@ -12,7 +12,7 @@ import {
 } from '../model/gfm-table';
 import { t } from '../../i18n';
 import { createIcon, type IconName } from '../../icons';
-import { isTablePinned, toggleTablePinned } from '../../../markdown/tablePin';
+import { isTablePinned, saveTablePin } from '../../../markdown/tablePin';
 import { openMenu, type MenuHandle } from '../../popup-menu';
 import type { TableHost } from '../host';
 import { applyEdit, gridSize } from './edit';
@@ -112,11 +112,11 @@ function pinKey(host: TableHost, wrap: HTMLElement): { pageId: string; index: nu
 }
 
 /** Stamps `data-pinned` (CSS turns it into the capped inner scroller with a
- * sticky header) and mirrors it on the bar button. Pinned is the default. */
+ * sticky header) and mirrors it on the bar button. */
 export function syncPinned(host: TableHost, wrap: HTMLElement): void {
   const apply = () => {
     const key = pinKey(host, wrap);
-    const pinned = key ? isTablePinned(key.pageId, key.index) : true;
+    const pinned = key ? isTablePinned(key.pageId, key.index) : false;
     setPinned(wrap, pinned);
   };
   apply();
@@ -137,7 +137,8 @@ function setPinned(wrap: HTMLElement, pinned: boolean): void {
 function pinButton(host: TableHost, wrap: HTMLElement): HTMLButtonElement {
   const button = barButton('pin', t('table.pinScroll'), t('table.pinScroll'), () => {
     const key = pinKey(host, wrap);
-    const pinned = key ? toggleTablePinned(key.pageId, key.index) : wrap.dataset.pinned !== 'true';
+    const pinned = wrap.dataset.pinned !== 'true';
+    if (key) saveTablePin(key.pageId, key.index, pinned);
     setPinned(wrap, pinned);
   });
   button.classList.add('cm-md-table-pinbtn');

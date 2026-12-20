@@ -105,8 +105,8 @@ export interface TablePinLabels {
 /**
  * Marks each table taller than the inner-scroll cap as `--tall`, adds the pin
  * button to it (created here, not baked into the HTML, so the pipeline's
- * output stays as it was) and applies the reader's choice: `--unpinned` for
- * indices in `unpinned`. Pinned + tall = CSS gives the wrapper its own
+ * output stays as it was) and applies the reader's choice: `--pinned` for
+ * indices in `pinned`. Pinned + tall = CSS gives the wrapper its own
  * vertical scroller with a sticky header; anything else scrolls with the page.
  *
  * Tallness is judged from the table element's own height, not the wrapper's,
@@ -114,7 +114,7 @@ export interface TablePinLabels {
  */
 export function applyTablePinState(
   container: HTMLElement,
-  unpinned: ReadonlySet<number>,
+  pinned: ReadonlySet<number>,
   labels: TablePinLabels,
 ): void {
   const cap = (window.innerHeight * TABLE_MAX_HEIGHT_VH) / 100;
@@ -124,8 +124,8 @@ export function applyTablePinState(
     if (!table || !Number.isInteger(index)) continue;
     const tall = table.offsetHeight > cap;
     wrap.classList.toggle('folio-table-wrap--tall', tall);
-    const isUnpinned = unpinned.has(index);
-    wrap.classList.toggle('folio-table-wrap--unpinned', isUnpinned);
+    const isPinned = pinned.has(index);
+    wrap.classList.toggle('folio-table-wrap--pinned', isPinned);
     let button = wrap.querySelector<HTMLButtonElement>('[data-table-pin]');
     if (!button) {
       button = document.createElement('button');
@@ -134,9 +134,9 @@ export function applyTablePinState(
       button.dataset.tablePin = String(index);
       wrap.appendChild(button);
     }
-    const label = isUnpinned ? labels.pin : labels.unpin;
+    const label = isPinned ? labels.unpin : labels.pin;
     button.setAttribute('aria-label', label);
-    button.setAttribute('aria-pressed', String(!isUnpinned));
+    button.setAttribute('aria-pressed', String(isPinned));
     button.title = label;
   }
 }

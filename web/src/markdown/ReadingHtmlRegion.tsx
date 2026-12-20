@@ -13,7 +13,7 @@ interface RegionProps {
   innerHtmlProp: { __html: string };
   collapsedSlugs: ReadonlySet<string>;
   tableScrollOverrides: ReadonlySet<number>;
-  unpinnedTables: ReadonlySet<number>;
+  pinnedTables: ReadonlySet<number>;
   codeCopy: boolean;
   live: boolean;
   pageId?: string;
@@ -22,7 +22,7 @@ interface RegionProps {
 }
 
 export const ReadingHtmlRegion = memo(function ReadingHtmlRegion({
-  innerHtmlProp, collapsedSlugs, tableScrollOverrides, unpinnedTables, codeCopy, live, pageId, embedded, publicSite,
+  innerHtmlProp, collapsedSlugs, tableScrollOverrides, pinnedTables, codeCopy, live, pageId, embedded, publicSite,
 }: RegionProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [hosts, setHosts] = useState<HTMLElement[]>([]);
@@ -56,8 +56,8 @@ export const ReadingHtmlRegion = memo(function ReadingHtmlRegion({
     if (!root) return;
     measureWideTables(root);
     applyTableFitState(root, tableScrollOverrides, { switchToScroll: t('table.switchToScroll'), switchToFit: t('table.switchToFit') });
-    applyTablePinState(root, unpinnedTables, { unpin: t('table.unpinScroll'), pin: t('table.pinScroll') });
-  }, [innerHtmlProp, tableScrollOverrides, unpinnedTables, t]);
+    applyTablePinState(root, pinnedTables, { unpin: t('table.unpinScroll'), pin: t('table.pinScroll') });
+  }, [innerHtmlProp, tableScrollOverrides, pinnedTables, t]);
 
   return <>
     {live ? <RegionMarkup innerHtmlProp={innerHtmlProp} regionRef={ref} />

@@ -1,21 +1,10 @@
-/**
- * Per-viewer "pin" state of a tall table: pinned (the default) = the table
- * scrolls inside its own capped box with a sticky header row; unpinned = full
- * height, only the page scrolls. Shared by the reading view (tableFit.ts) and
- * the live-edit table widget so one choice means the same thing in both.
- *
- * Only the indices the viewer UNPINNED are stored (default is pinned), per
- * page, in localStorage. Never in markdown. Every access is guarded: storage
- * can throw (private window, blocked site data) and the table must still render.
- */
-
-const PIN_KEY_PREFIX = 'folio:tablePin:';
+const PIN_KEY_PREFIX = 'folio:tablePin:v2:';
 
 /** Height above which a table gets its own inner scroller. Mirrored by the CSS
  * `max-height: 70vh` in markdown.css / editor.css. */
 export const TABLE_MAX_HEIGHT_VH = 70;
 
-export function readUnpinnedTables(pageId: string): Set<number> {
+export function readPinnedTables(pageId: string): Set<number> {
   if (!pageId) return new Set();
   try {
     const raw = localStorage.getItem(PIN_KEY_PREFIX + pageId);
@@ -27,7 +16,7 @@ export function readUnpinnedTables(pageId: string): Set<number> {
   }
 }
 
-export function writeUnpinnedTables(pageId: string, indices: ReadonlySet<number>): void {
+export function writePinnedTables(pageId: string, indices: ReadonlySet<number>): void {
   if (!pageId) return;
   try {
     if (indices.size === 0) localStorage.removeItem(PIN_KEY_PREFIX + pageId);
@@ -38,15 +27,12 @@ export function writeUnpinnedTables(pageId: string, indices: ReadonlySet<number>
 }
 
 export function isTablePinned(pageId: string, index: number): boolean {
-  return !readUnpinnedTables(pageId).has(index);
+  return readPinnedTables(pageId).has(index);
 }
 
-/** Flips one table's pin and returns the new state (true = pinned). */
-export function toggleTablePinned(pageId: string, index: number): boolean {
-  const unpinned = readUnpinnedTables(pageId);
-  const nowPinned = unpinned.has(index);
-  if (nowPinned) unpinned.delete(index);
-  else unpinned.add(index);
-  writeUnpinnedTables(pageId, unpinned);
-  return nowPinned;
+export function saveTablePin(pageId: string, index: number, pinned: boolean): void {
+  const indices = readPinnedTables(pageId);
+  if (pinned) indices.add(index);
+  else indices.delete(index);
+  writePinnedTables(pageId, indices);
 }

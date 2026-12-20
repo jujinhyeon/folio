@@ -16,6 +16,7 @@ import { commentHighlights, commentsBridge, setCommentMarks, type CommentsBridge
 import { cellCommentRanges } from './table-cell-highlights';
 import { emojiFavouritesFacet } from '../emoji-complete';
 import { t } from '../i18n';
+import { pageContextFacet } from '../live-preview';
 import { HEADER_ROW, parseGfmTable, serializeGfmTable } from './model/gfm-table';
 import { TableWidget } from './cm/table-widget';
 import { runCellCommand, runCellFormat } from '../cell-command';
@@ -1080,7 +1081,7 @@ describe('rendering', () => {
     expect(labels).toEqual([
       'Add…',
       'Table width: Narrow table',
-      'Unpin table (page scroll only)',
+      'Pin table (inner scroll, sticky header)',
       'Show markdown source',
     ]);
     const popups = [...h.dom.querySelectorAll('[aria-haspopup]')];
@@ -2135,23 +2136,37 @@ describe('cell paste: a URL over selected text', () => {
 
 describe('table pin (inner scroll + sticky header)', () => {
   beforeEach(() => localStorage.clear());
+  afterEach(() => vi.restoreAllMocks());
 
-  it('starts pinned, with an icon-only pin button in the bar', () => {
-    const { dom } = mount();
-    expect(dom.dataset.pinned).toBe('true');
+  it('lets the viewer release a pin even if storage is blocked', () => {
+    const { dom } = mount(SIMPLE, [pageContextFacet.of({ space: 'demo', pagePath: 'test.md', pageId: 'test' })]);
+    const blocked = () => { throw new Error('blocked'); };
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked);
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(blocked);
     const button = dom.querySelector<HTMLButtonElement>('.cm-md-table-pinbtn')!;
-    expect(button.getAttribute('aria-pressed')).toBe('true');
+    button.click();
+    expect(dom.dataset.pinned).toBe('true');
+    button.click();
+    expect(dom.dataset.pinned).toBe('false');
+  });
+
+  it('starts expanded, with an icon-only pin button in the bar', () => {
+    const { dom } = mount();
+    expect(dom.dataset.pinned).toBe('false');
+    const button = dom.querySelector<HTMLButtonElement>('.cm-md-table-pinbtn')!;
+    expect(button.getAttribute('aria-pressed')).toBe('false');
     expect(button.querySelector('span')).toBeNull();
   });
 
-  it('clicking the pin button unpins and a second click pins again', () => {
+  it('clicking the pin button pins and a second click expands the table', () => {
     const { dom } = mount();
     const button = dom.querySelector<HTMLButtonElement>('.cm-md-table-pinbtn')!;
     button.click();
-    expect(dom.dataset.pinned).toBe('false');
-    expect(button.getAttribute('aria-pressed')).toBe('false');
-    button.click();
     expect(dom.dataset.pinned).toBe('true');
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    button.click();
+    expect(dom.dataset.pinned).toBe('false');
   });
 });
 

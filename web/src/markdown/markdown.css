@@ -471,13 +471,12 @@ html[data-theme='dark'] .folio-markdown .md-alert[data-callout-color='red'] { --
   margin: 1.25em 0;
 }
 
-/* Pinned tall table (the default; tableFit.ts adds --tall, the reader's
-   unpin adds --unpinned): one inner scroller on both axes, sticky header. */
-.folio-markdown .folio-table-wrap--tall:not(.folio-table-wrap--unpinned) {
+/* Pinned tall tables share a scroller for both axes and keep the header visible. */
+.folio-markdown .folio-table-wrap--tall.folio-table-wrap--pinned {
   overflow-y: auto;
   max-height: 70vh;
 }
-.folio-markdown .folio-table-wrap--tall:not(.folio-table-wrap--unpinned) > table thead th {
+.folio-markdown .folio-table-wrap--tall.folio-table-wrap--pinned > table thead th {
   position: sticky;
   top: 0;
   z-index: 2;
@@ -657,10 +656,10 @@ html[data-theme='dark'] .folio-markdown .md-alert[data-callout-color='red'] { --
 .folio-markdown .folio-table-wrap--tall .folio-table-pin { display: inline-flex; }
 .folio-markdown .folio-table-wrap--tall:hover .folio-table-pin,
 .folio-markdown .folio-table-pin:focus-visible,
-.folio-markdown .folio-table-wrap--tall.folio-table-wrap--unpinned .folio-table-pin { opacity: 1; }
+.folio-markdown .folio-table-wrap--tall.folio-table-wrap--pinned .folio-table-pin { opacity: 1; }
 .folio-markdown .folio-table-pin:focus-visible { outline: 2px solid var(--md-link); outline-offset: 1px; }
 .folio-markdown .folio-table-pin::before { content: '\1F4CC'; font-size: 0.9em; }
-.folio-markdown .folio-table-wrap--unpinned .folio-table-pin::before { opacity: 0.45; }
+.folio-markdown .folio-table-wrap:not(.folio-table-wrap--pinned) .folio-table-pin::before { opacity: 0.45; }
 
 /* Round 17: cell backgrounds. A fixed palette of tokens rendered as classes
    (`folio-bg-<token>`), never inline styles — the sanitizer does not pass

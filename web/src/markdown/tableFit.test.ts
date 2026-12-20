@@ -7,7 +7,7 @@ import {
   readTableScrollOverrides,
   writeTableScrollOverrides,
 } from './tableFit';
-import { isTablePinned, readUnpinnedTables, toggleTablePinned } from './tablePin';
+import { isTablePinned, readPinnedTables, saveTablePin } from './tablePin';
 
 const LABELS = { switchToScroll: 'switch to scroll', switchToFit: 'switch to fit' };
 
@@ -151,14 +151,14 @@ describe('applyTablePinState', () => {
     return built;
   }
 
-  it('marks a table taller than 70vh as --tall and adds a pinned pin button', () => {
+  it('marks a table taller than 70vh as --tall and leaves the table expanded', () => {
     const { container, wrap } = tallTable(window.innerHeight);
     applyTablePinState(container, new Set(), PINS);
     expect(wrap.classList.contains('folio-table-wrap--tall')).toBe(true);
-    expect(wrap.classList.contains('folio-table-wrap--unpinned')).toBe(false);
+    expect(wrap.classList.contains('folio-table-wrap--pinned')).toBe(false);
     const pin = wrap.querySelector<HTMLButtonElement>('[data-table-pin="0"]')!;
-    expect(pin.getAttribute('aria-pressed')).toBe('true');
-    expect(pin.getAttribute('aria-label')).toBe('unpin');
+    expect(pin.getAttribute('aria-pressed')).toBe('false');
+    expect(pin.getAttribute('aria-label')).toBe('pin');
   });
 
   it('leaves a short table without --tall', () => {
@@ -167,13 +167,13 @@ describe('applyTablePinState', () => {
     expect(wrap.classList.contains('folio-table-wrap--tall')).toBe(false);
   });
 
-  it('applies --unpinned for a listed index, reuses the button and flips the label', () => {
+  it('applies --pinned for a listed index, reuses the button and flips the label', () => {
     const { container, wrap } = tallTable(window.innerHeight);
     applyTablePinState(container, new Set(), PINS);
     applyTablePinState(container, new Set([0]), PINS);
-    expect(wrap.classList.contains('folio-table-wrap--unpinned')).toBe(true);
+    expect(wrap.classList.contains('folio-table-wrap--pinned')).toBe(true);
     expect(wrap.querySelectorAll('[data-table-pin]').length).toBe(1);
-    expect(wrap.querySelector('[data-table-pin]')!.getAttribute('aria-label')).toBe('pin');
+    expect(wrap.querySelector('[data-table-pin]')!.getAttribute('aria-label')).toBe('unpin');
   });
 });
 
@@ -181,14 +181,22 @@ describe('tablePin storage', () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => vi.restoreAllMocks());
 
-  it('is pinned by default and toggles per page and index', () => {
+  it('does not reinterpret previously unpinned tables as pins', () => {
+    localStorage.setItem('folio:tablePin:p', '[2]');
+    expect(isTablePinned('p', 2)).toBe(false);
+    expect(isTablePinned('p', 1)).toBe(false);
+  });
+
+  it('is expanded by default and toggles per page and index', () => {
+    expect(isTablePinned('p', 2)).toBe(false);
+    saveTablePin('p', 2, true);
     expect(isTablePinned('p', 2)).toBe(true);
-    expect(toggleTablePinned('p', 2)).toBe(false);
-    expect(readUnpinnedTables('p')).toEqual(new Set([2]));
-    expect(isTablePinned('p', 1)).toBe(true);
-    expect(isTablePinned('other', 2)).toBe(true);
-    expect(toggleTablePinned('p', 2)).toBe(true);
-    expect(readUnpinnedTables('p')).toEqual(new Set());
+    expect(readPinnedTables('p')).toEqual(new Set([2]));
+    expect(isTablePinned('p', 1)).toBe(false);
+    expect(isTablePinned('other', 2)).toBe(false);
+    saveTablePin('p', 2, false);
+    expect(isTablePinned('p', 2)).toBe(false);
+    expect(readPinnedTables('p')).toEqual(new Set());
   });
 
   it('survives storage that throws', () => {
@@ -198,7 +206,7 @@ describe('tablePin storage', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('blocked');
     });
-    expect(isTablePinned('p', 0)).toBe(true);
-    expect(() => toggleTablePinned('p', 0)).not.toThrow();
+    expect(isTablePinned('p', 0)).toBe(false);
+    expect(() => saveTablePin('p', 0, true)).not.toThrow();
   });
 });

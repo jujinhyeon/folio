@@ -1583,6 +1583,8 @@ html[data-theme='dark'] .folio-editor .cm-md-callout.cm-md-callout-c-red {
 /* A wide table scrolls inside the widget instead of widening the page.
    `overscroll-behavior-x` keeps that swipe out of the browser's back gesture. */
 .cm-md-table-scroll {
+  --folio-edge-space: 13px;
+  margin-right: calc(-1 * var(--folio-edge-space));
   overflow-x: auto;
   /* `overflow-x: auto` alone makes overflow-y compute to `auto` too, so the
      box silently became a second vertical scroller whenever the grid was a
@@ -1595,7 +1597,7 @@ html[data-theme='dark'] .folio-editor .cm-md-callout.cm-md-callout-c-red {
      scroll the gesture chains on to the page. */
 }
 
-/* Pinned (default): a tall table scrolls inside its own box, both axes in this
+/* Pinned: a tall table scrolls inside its own box, both axes in this
    one element so the header row can stick to its top. A short table never
    reaches the cap, so nothing changes for it. */
 .cm-md-table-widget[data-pinned='true'] .cm-md-table-scroll {
@@ -1641,6 +1643,7 @@ html[data-theme='dark'] .folio-editor .cm-md-callout.cm-md-callout-c-red {
    the row handles: both live in the overlay, positioned against this box. */
 .cm-md-table-frame {
   position: relative;
+  margin: 0 var(--folio-edge-space) var(--folio-edge-space) 0;
   padding: 18px 2px 2px var(--folio-tbl-gutter);
 }
 

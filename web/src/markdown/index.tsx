@@ -23,7 +23,7 @@ import {
 } from './wikilinks';
 import { readCollapsedSlugs, writeCollapsedSlugs } from './collapsible';
 import { readTableScrollOverrides, writeTableScrollOverrides } from './tableFit';
-import { readUnpinnedTables, writeUnpinnedTables } from './tablePin';
+import { readPinnedTables, writePinnedTables } from './tablePin';
 import { ensureMentionIndex, mentionName, onMentionsLoaded } from './mentionIndex';
 import { onFolioLinkSettled } from './folioLinkIndex';
 import { useReadingPreview } from './readingPreview';
@@ -197,9 +197,8 @@ export function Markdown({ markdown, live = false, space, pagePath, pageId, shar
   const [tableScrollOverrides, setTableScrollOverrides] = useState<Set<number>>(() =>
     ownPageId ? readTableScrollOverrides(ownPageId) : new Set(),
   );
-  // Tall tables the reader unpinned (page scroll instead of inner scroll).
-  const [unpinnedTables, setUnpinnedTables] = useState<Set<number>>(() =>
-    ownPageId ? readUnpinnedTables(ownPageId) : new Set(),
+  const [pinnedTables, setPinnedTables] = useState<Set<number>>(() =>
+    ownPageId ? readPinnedTables(ownPageId) : new Set(),
   );
   // Round 15: bumped once this space's @mentionable list lands, purely to
   // invalidate the `rendered` memo below — mentionName() itself always reads
@@ -273,7 +272,7 @@ export function Markdown({ markdown, live = false, space, pagePath, pageId, shar
   }, [ownPageId]);
 
   useEffect(() => {
-    setUnpinnedTables(ownPageId ? readUnpinnedTables(ownPageId) : new Set());
+    setPinnedTables(ownPageId ? readPinnedTables(ownPageId) : new Set());
   }, [ownPageId]);
 
   const renderer = useMemo(() => new ReadingDocument(live, isEmbedded ? pageId : undefined), [live, isEmbedded, space, pageId, pagePath]);
@@ -384,11 +383,11 @@ export function Markdown({ markdown, live = false, space, pagePath, pageId, shar
   }
 
   function toggleTablePin(index: number) {
-    setUnpinnedTables((prev) => {
+    setPinnedTables((prev) => {
       const next = new Set(prev);
       if (next.has(index)) next.delete(index);
       else next.add(index);
-      if (ownPageId) writeUnpinnedTables(ownPageId, next);
+      if (ownPageId) writePinnedTables(ownPageId, next);
       return next;
     });
   }
@@ -509,7 +508,7 @@ export function Markdown({ markdown, live = false, space, pagePath, pageId, shar
             </div>
           ) : segment.innerHtmlProp.__html.trim() === '' ? null : (
             <ReadingHtmlRegion live={live} key={segment.key} innerHtmlProp={segment.innerHtmlProp} codeCopy={codeCopy}
-              collapsedSlugs={collapsedSlugs} tableScrollOverrides={tableScrollOverrides} unpinnedTables={unpinnedTables}
+              collapsedSlugs={collapsedSlugs} tableScrollOverrides={tableScrollOverrides} pinnedTables={pinnedTables}
               pageId={pageId} embedded={embedded} publicSite={publicSite} />
           ),
         )}
