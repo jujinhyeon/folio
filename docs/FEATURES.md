@@ -36,6 +36,11 @@ read it. Editors can click into the formatted text to type, with changes shared
 through the existing collaboration session. The same rule applies in page
 comparisons. Historical versions are read-only.
 
+Select text to show formatting controls next to it. Clear the selection
+to hide them. To keep commands above the document, click **Show the command
+toolbar** or press Alt+Shift+P (Option+Shift+P on Mac). Use the same
+control to hide the toolbar. The browser remembers your choice.
+
 **Working with blocks on desktop.** In a body block, press Escape or
 Cmd/Ctrl+A to select it. Press Cmd/Ctrl+A again for the document. Use
 Shift+Up/Down to extend the selection to adjacent siblings, or drag in

@@ -6,7 +6,7 @@
  */
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   CALLOUT_IDS,
   TOOLBAR_PRIMARY,
@@ -69,8 +69,12 @@ afterEach(() => {
   localStorage.clear();
 });
 
+beforeEach(() => {
+  localStorage.setItem('folio.editor.toolbar', 'on');
+});
+
 describe('the strip', () => {
-  it('is pinned until somebody says otherwise', () => {
+  it('restores an explicit pin', () => {
     const view = mount('hello');
     expect(isToolbarPinned(view.state)).toBe(true);
     expect(toolbar()).toBeTruthy();

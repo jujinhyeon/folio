@@ -12,6 +12,11 @@ default. Both views store explicit pins by page and table index under
 The editor reserves space for the last row and column controls outside
 the grid so they do not make a table that fits scroll sideways.
 
+The command toolbar starts hidden unless `folio.editor.toolbar` is `on`.
+The editor and its toggle share the same preference. If a browser blocks
+writes, the choice lasts until the page reloads. Text selection still
+opens the floating formatting menu independently of this setting.
+
 Record changes integrated into `main` in the [fork changelog](../CHANGELOG-CUSTOM.md), with the commit or pull request for each entry.
 
 An installation can enable blog publishing for one space with `FOLIO_BLOG_SPACE`. A document that holds a ```base block and has no `date` lists other pages: it is public without a date and is not an article (`blog_listing` in `db/migrations/071_blog_listing_pages.sql`, the `listing` blog field from `listsPages` in `server/blogPublishing.ts`). `published: false` hides such a document, and so does front matter that indexing marks with an issue: front matter that cannot be read, a `published` that is not a boolean, an invalid `date` or an invalid `slug`. Such a document with a valid `date` is an article. `FOLIO_BLOG_INDEX_IDS` and the `index_ids` column of `blog_settings` are no longer read. Set `FOLIO_BLOG_UNDATED_IDS` only to the IDs of articles already public when the feature is enabled whose original publication date is unknown. Other articles require a `date` with a UTC offset or `Z`. An explicit `published: false` withdraws an article. A future date schedules publication. The first public transition and historical slugs are operational records in PostgreSQL. Keep them when restoring a site. Before reverting to a release without the blog policy, close public access to the blog while it has unpublished articles.

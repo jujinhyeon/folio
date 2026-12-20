@@ -13,7 +13,7 @@
  * right there for the commands to run against, and both source and live mode
  * get it from one extension without touching the component tree.
  *
- * Unpinning is remembered per browser (`folio.editor.toolbar`). Hiding it never
+ * Pinning is opt-in per browser (`folio.editor.toolbar`). Hiding it never
  * hides the way back — round 25 shipped with only a hotkey and a one-off toast,
  * and an owner who unpinned the strip had no visible way back at all. Round 26
  * answered that with a reveal tab standing where the strip had been; round 27
@@ -103,21 +103,23 @@ export function toolbarHotkeyLabel(): string {
 
 /* --------------------------------------------------------------- storage -- */
 
+let unsavedPin: boolean | undefined;
+
 function readPinned(): boolean {
+  if (unsavedPin !== undefined) return unsavedPin;
   try {
-    // Absent means pinned: the toolbar is the discoverable default, and only an
-    // explicit unpin turns it off.
-    return localStorage.getItem(PINNED_KEY) !== 'off';
+    return localStorage.getItem(PINNED_KEY) === 'on';
   } catch {
-    return true;
+    return false;
   }
 }
 
 function writePinned(pinned: boolean): void {
   try {
     localStorage.setItem(PINNED_KEY, pinned ? 'on' : 'off');
+    unsavedPin = undefined;
   } catch {
-    /* storage unavailable — the choice just won't persist */
+    unsavedPin = pinned;
   }
 }
 
@@ -142,9 +144,8 @@ function claimHint(): boolean {
  * `localStorage` is the value both already agree on; this is the change
  * notification layered over it. Every writer goes through `setToolbarPinned`,
  * the button subscribes here (via `useSyncExternalStore`), and `pinnedSync`
- * below carries the change into whatever view is mounted. Nothing is cached:
- * `toolbarPinnedNow` re-reads storage, so a state built by `readPinned` and a
- * button rendered from here can never disagree.
+ * below carries the change into whatever view is mounted. Both the panel and
+ * the button read the in-memory choice when the browser blocks writes.
  */
 const listeners = new Set<(pinned: boolean) => void>();
 

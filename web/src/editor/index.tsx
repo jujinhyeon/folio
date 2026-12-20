@@ -364,7 +364,7 @@ function makeTitleSlotHost(): HTMLElement {
  * button cannot render one frame of a stale state after a hotkey press.
  */
 function useToolbarPinned(): boolean {
-  return useSyncExternalStore(subscribeToolbarPinned, toolbarPinnedNow, () => true);
+  return useSyncExternalStore(subscribeToolbarPinned, toolbarPinnedNow, () => false);
 }
 
 function PanelToggle() {

@@ -1,9 +1,4 @@
 // @vitest-environment jsdom
-/**
- * Formatting commands inside a real editor. The document-level floating bar
- * was removed because mounting it over a selection moved the perceived caret;
- * the pinned toolbar and hotkeys still drive these same commands.
- */
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { ySyncAnnotation } from 'y-codemirror.next';
@@ -48,8 +43,12 @@ describe('the document-level floating bar', () => {
   // Back by the owner's request (24.09.2026): a selection is where the
   // formatting decision is made, and the pinned strip is far from it.
   it('mounts over a selection and goes when it collapses', () => {
-    const view = mount('hello world', 0, 5);
+    const view = mount('hello world', 0, 0);
+    expect(view.dom.querySelector('.cm-folio-toolbar')).toBeNull();
+    expect(bar()).toBeNull();
+    view.dispatch({ selection: EditorSelection.single(0, 5) });
     expect(bar()).toBeTruthy();
+    expect(document.querySelectorAll('.cm-folio-format')).toHaveLength(1);
     view.dispatch({ selection: EditorSelection.single(3) });
     expect(bar()).toBeNull();
   });

@@ -131,17 +131,17 @@ describe('matchesToolbarHotkey', () => {
 });
 
 describe('the hotkey in a real editor, on a Mac', () => {
-  it('hides the strip and brings it back, one press each way', () => {
+  it('shows the strip and hides it again, one press each way', () => {
     const view = mount();
-    expect(isToolbarPinned(view.state)).toBe(true);
-
-    view.contentDOM.dispatchEvent(macAltShiftP());
     expect(isToolbarPinned(view.state)).toBe(false);
-    expect(document.querySelector('.cm-folio-toolbar')).toBeNull();
 
     view.contentDOM.dispatchEvent(macAltShiftP());
     expect(isToolbarPinned(view.state)).toBe(true);
     expect(document.querySelector('.cm-folio-toolbar')).not.toBeNull();
+
+    view.contentDOM.dispatchEvent(macAltShiftP());
+    expect(isToolbarPinned(view.state)).toBe(false);
+    expect(document.querySelector('.cm-folio-toolbar')).toBeNull();
   });
 
   it('toggles once per press, not twice', () => {
@@ -150,7 +150,7 @@ describe('the hotkey in a real editor, on a Mac', () => {
     // keymap binding would land the strip back where it started.
     const view = mount();
     view.contentDOM.dispatchEvent(macAltShiftP());
-    expect(isToolbarPinned(view.state)).toBe(false);
+    expect(isToolbarPinned(view.state)).toBe(true);
   });
 
   it('claims the press, so the browser cannot also act on it', () => {
@@ -163,7 +163,7 @@ describe('the hotkey in a real editor, on a Mac', () => {
   it('writes the new state through to storage', () => {
     const view = mount();
     view.contentDOM.dispatchEvent(macAltShiftP());
-    expect(localStorage.getItem('folio.editor.toolbar')).toBe('off');
+    expect(localStorage.getItem('folio.editor.toolbar')).toBe('on');
   });
 
   /**
@@ -182,7 +182,7 @@ describe('the hotkey in a real editor, on a Mac', () => {
     view.contentDOM.dispatchEvent(macAltShiftP());
     stop();
 
-    expect(seen).toEqual([false, true]);
-    expect(toolbarPinnedNow()).toBe(true);
+    expect(seen).toEqual([true, false]);
+    expect(toolbarPinnedNow()).toBe(false);
   });
 });

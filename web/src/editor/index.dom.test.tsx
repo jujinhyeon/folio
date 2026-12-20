@@ -47,7 +47,7 @@ const { PageEditor } = await import('./index');
 // `toggleToolbarPinned` here stands in for what the ⌥⇧P handler does inside the
 // editor — no CodeMirror view is mounted in this file, so the shortcut itself is
 // exercised in pin-toolbar-hotkey.dom.test.ts, on the same channel.
-const { toggleToolbarPinned, toolbarHotkeyLabel, toolbarPinnedNow } = await import('./pin-toolbar');
+const { setToolbarPinned, toggleToolbarPinned, toolbarHotkeyLabel, toolbarPinnedNow } = await import('./pin-toolbar');
 
 const TOOLBAR_KEY = 'folio.editor.toolbar';
 
@@ -362,23 +362,37 @@ describe('PageEditor command-panel button', () => {
     expect(button.title).toBe(button.getAttribute('aria-label'));
   });
 
-  it('shows the panel state, and toggles it on a click', () => {
-    const container = mount();
-    const button = panelToggle(container)!;
+  it('starts with the strip hidden and remembers explicit choices', () => {
+    const button = panelToggle(mount())!;
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    expect(localStorage.getItem(TOOLBAR_KEY)).toBeNull();
 
-    // Pinned is the default, so the button starts pressed.
+    act(() => button.click());
+    expect(toolbarPinnedNow()).toBe(true);
+    expect(localStorage.getItem(TOOLBAR_KEY)).toBe('on');
     expect(button.getAttribute('aria-pressed')).toBe('true');
 
     act(() => button.click());
-
     expect(toolbarPinnedNow()).toBe(false);
     expect(localStorage.getItem(TOOLBAR_KEY)).toBe('off');
     expect(button.getAttribute('aria-pressed')).toBe('false');
+  });
 
-    act(() => button.click());
-
-    expect(toolbarPinnedNow()).toBe(true);
-    expect(button.getAttribute('aria-pressed')).toBe('true');
+  it('can show and hide the strip with storage blocked', () => {
+    const blocked = () => { throw new Error('blocked'); };
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked);
+    try {
+      const button = panelToggle(mount())!;
+      expect(button.getAttribute('aria-pressed')).toBe('false');
+      act(() => button.click());
+      expect(button.getAttribute('aria-pressed')).toBe('true');
+      act(() => button.click());
+      expect(button.getAttribute('aria-pressed')).toBe('false');
+    } finally {
+      vi.restoreAllMocks();
+      act(() => setToolbarPinned(false));
+    }
   });
 
   it('opens already unpressed on a page left with the panel hidden', () => {
@@ -391,6 +405,7 @@ describe('PageEditor command-panel button', () => {
     // The shortcut runs against the CodeMirror view, which this file does not
     // mount; `toggleToolbarPinned` is the same write on the same channel. What
     // matters here is that the button re-renders instead of sitting stale.
+    localStorage.setItem(TOOLBAR_KEY, 'on');
     const button = panelToggle(mount())!;
     expect(button.getAttribute('aria-pressed')).toBe('true');
 
@@ -408,9 +423,9 @@ describe('PageEditor command-panel button', () => {
     entry.container.remove();
 
     const second = mount();
-    expect(panelToggle(second)!.getAttribute('aria-pressed')).toBe('false');
+    expect(panelToggle(second)!.getAttribute('aria-pressed')).toBe('true');
     act(() => panelToggle(second)!.click());
-    expect(toolbarPinnedNow()).toBe(true);
+    expect(toolbarPinnedNow()).toBe(false);
   });
 
   it('is left out for a reader who cannot edit', () => {
