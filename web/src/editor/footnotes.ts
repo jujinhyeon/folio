@@ -17,8 +17,8 @@ import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, typ
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
 import { renderMarkdownToHtml } from '../markdown/pipeline';
 import {
-  closeFootnotePopover, forgetFootnoteSpots, hoverFootnotes, lookUnderPointer, openFootnotePopover, pinFootnotePopover, placeFootnotePopover,
-  showFootnotePopover,
+  closeFootnotePopover, forgetFootnoteSpots, hoverFootnotes, leaveKeyboardAway, lookUnderPointer, openFootnotePopover, pinFootnotePopover,
+  placeFootnotePopover, pressedByFinger, showFootnotePopover,
   type FootnotePopoverOptions, type HoveredMark, type MarkSpot, type PointerPlace,
 } from '../markdown/footnotePopover';
 import { isLive, pageContextFacet } from './live-preview';
@@ -489,6 +489,7 @@ const footnoteMarks = ViewPlugin.fromClass(
     private readonly onCellPress = (event: MouseEvent) => {
       if (!plainPress(event) || !cellMarkAt(this.view, event)) return;
       // The cell would open for editing.
+      leaveKeyboardAway();
       event.preventDefault();
       event.stopPropagation();
     };
@@ -528,15 +529,26 @@ const footnoteMarks = ViewPlugin.fromClass(
   },
 );
 
+function pressedMark(event: MouseEvent): HTMLElement | null {
+  const mark = (event.target as Element | null)?.closest<HTMLElement>('.cm-footnote-ref');
+  return mark?.dataset.footnote ? mark : null;
+}
+
 // Before the comments: a click on a mark shows its note, as a click on a link opens the link.
 const footnoteClicks = Prec.high(EditorView.domEventHandlers({
+  // A tap would give the text the focus, and bring up the on-screen keyboard over the note.
+  mousedown(event) {
+    if (!pressedByFinger() || !plainPress(event) || !pressedMark(event)) return false;
+    leaveKeyboardAway();
+    return true;
+  },
   click(event, view) {
-    const mark = (event.target as Element | null)?.closest<HTMLElement>('.cm-footnote-ref');
-    if (!mark?.dataset.footnote || !plainPress(event)) return false;
-    // A selection made by dragging over the mark is no click on it.
+    const mark = pressedMark(event);
+    if (!mark || !plainPress(event)) return false;
+    // A selection made by dragging over the mark is no click on it. A tap leaves an earlier selection as it is.
     const selection = view.dom.ownerDocument.getSelection();
-    if (!view.state.selection.main.empty || (selection && !selection.isCollapsed)) return false;
-    const key = mark.dataset.footnote;
+    if (!pressedByFinger() && (!view.state.selection.main.empty || (selection && !selection.isCollapsed))) return false;
+    const key = mark.dataset.footnote!;
     const at = markAround(view.state, view.posAtDOM(mark, 0), key);
     if (!pinFootnotePopover(at && textSpot(view, at.from, key))) showNote(view, key, textMark(view, mark, key), at);
     return true;

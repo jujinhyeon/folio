@@ -57,6 +57,7 @@ afterEach(() => {
   views.splice(0).forEach((view) => view.destroy());
   delete (document as { elementFromPoint?: unknown }).elementFromPoint;
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -367,6 +368,70 @@ it('opens the note of the next mark the pointer rests on while the note before c
   expect(card()).toBeNull();
   vi.advanceTimersByTime(100);
   expect(card()?.textContent?.trim()).toBe('The second note.');
+});
+
+/** A tap as a touch screen reports it; tells whether the browser is left to give the text the focus. */
+function tap(target: Element, pointerType = 'touch'): boolean {
+  target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType }));
+  const focuses = target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, detail: 1 }));
+  target.dispatchEvent(click());
+  return focuses;
+}
+
+it('opens and closes a note by a tap without giving the text the focus', async () => {
+  const pressed = vi.fn();
+  const view = mount('A claim.[^1] Other.[^2]\n\nText.\n\n[^1]: First.\n[^2]: Second.', [
+    EditorView.domEventHandlers({ mousedown: pressed, click: pressed }),
+  ]);
+  vi.spyOn(view, 'posAtCoords').mockReturnValue(26);
+  const [first, second] = view.contentDOM.querySelectorAll('.cm-footnote-ref');
+  const text = view.contentDOM.querySelectorAll('.cm-line')[2];
+  // A selection made before does not keep the note closed.
+  view.dispatch({ selection: { anchor: 25, head: 28 } });
+  expect(tap(first)).toBe(false);
+  expect(card()?.textContent?.trim()).toBe('First.');
+  expect(tap(second)).toBe(false);
+  expect(card()?.textContent?.trim()).toBe('Second.');
+  expect(tap(text)).toBe(false);
+  expect(card()).toBeNull();
+  expect(pressed).not.toHaveBeenCalled();
+  expect(view.hasFocus).toBe(false);
+  // Without a card the tap is one on the text again.
+  tap(text);
+  expect(pressed).toHaveBeenCalledTimes(2);
+});
+
+it.each([['typing', 400, true], ['done typing, with the keyboard put away', 768, false]])('leaves the focus to a reader who is %s', (_who, height, keeps) => {
+  vi.stubGlobal('visualViewport', { height, scale: 1 });
+  const view = mount('A claim.[^1]\n\nText.\n\n[^1]: First.');
+  // jsdom has no `isContentEditable`.
+  Object.defineProperty(view.contentDOM, 'isContentEditable', { value: true });
+  view.focus();
+  tap(view.contentDOM.querySelector('.cm-footnote-ref')!);
+  expect(card()).not.toBeNull();
+  expect(document.activeElement === view.contentDOM).toBe(keeps);
+  view.focus();
+  tap(view.contentDOM.querySelectorAll('.cm-line')[2]);
+  expect(card()).toBeNull();
+  expect(document.activeElement === view.contentDOM).toBe(keeps);
+});
+
+it('closes a note and reaches the text with one press of a mouse, and a control with one tap', () => {
+  const pressed = vi.fn();
+  const view = mount('A claim.[^1]\n\nText.\n\n[^1]: First.', [EditorView.domEventHandlers({ mousedown: pressed })]);
+  vi.spyOn(view, 'posAtCoords').mockReturnValue(15);
+  const mark = view.contentDOM.querySelector('.cm-footnote-ref')!;
+  tap(mark);
+  tap(view.contentDOM.querySelectorAll('.cm-line')[2], 'mouse');
+  expect(card()).toBeNull();
+  expect(pressed).toHaveBeenCalledOnce();
+  const button = view.dom.appendChild(document.createElement('button'));
+  const used = vi.fn();
+  button.addEventListener('click', used);
+  tap(mark);
+  tap(button);
+  expect(card()).toBeNull();
+  expect(used).toHaveBeenCalledOnce();
 });
 
 it('closes the note the pointer opened once a press that began on its mark drags off it', () => {

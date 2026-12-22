@@ -9,7 +9,8 @@
  * closes once the mark is out of view, on Escape and on a press outside it. A
  * card the pointer opened also closes when the pointer leaves the mark and the
  * card; a click on the mark keeps it. After Escape the mark under the pointer
- * opens nothing until the pointer has left it.
+ * opens nothing until the pointer has left it. A tap outside the card only
+ * closes it: in the editor it would also bring up the on-screen keyboard.
  */
 import i18next from 'i18next';
 import { copyCodeBlock } from './codeBlocks';
@@ -94,6 +95,54 @@ let hovered: PageSpot | null = null;
 let pending: { mark: PageSpot; root: HTMLElement; open(): void; timer: ReturnType<typeof setTimeout> } | null = null;
 /** The mark the pointer was on at Escape: it opens nothing until the pointer leaves it. */
 let dismissed: PageSpot | null = null;
+
+/** Whether the last press was made with a finger: a `mousedown` does not tell. */
+let finger = false;
+
+function notePress(event: PointerEvent): void {
+  finger = touch(event);
+}
+
+/** Whether a finger made the press that a `mousedown` or a `click` comes from. */
+export const pressedByFinger = (): boolean => finger;
+
+/** How much of the window an on-screen keyboard covers at least; the browser's own bars cover less. */
+const KEYBOARD_HEIGHT = 120;
+
+/**
+ * Takes the focus from the text when the reader has put the on-screen keyboard
+ * away: a tap anywhere brings it back while the text still has the focus. A
+ * reader who is typing keeps both.
+ */
+export function leaveKeyboardAway(): void {
+  const focus = document.activeElement;
+  const seen = window.visualViewport;
+  if (!finger || !(focus instanceof HTMLElement) || !focus.isContentEditable || !seen) return;
+  if (window.innerHeight - seen.height * seen.scale < KEYBOARD_HEIGHT) focus.blur();
+}
+
+/** What a tap outside the card still reaches: controls, and the marks of other notes. */
+const TAPPABLE = 'a[href], button, input, textarea, select, summary, label, [role="button"], [data-footnote]';
+
+/** Ends a press here, with the click that follows it. */
+function swallowPress(press: MouseEvent): void {
+  const stop = (event: Event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  stop(press);
+  const done = () => {
+    window.removeEventListener('click', onClick, true);
+    window.removeEventListener('pointerdown', done, true);
+  };
+  const onClick = (event: Event) => {
+    stop(event);
+    done();
+  };
+  window.addEventListener('click', onClick, true);
+  // A press that ends in no click.
+  window.addEventListener('pointerdown', done, true);
+}
 
 /** Whether the mark seen before is the one seen now. One whose place is gone, with the text drawn anew, is told by its note. */
 function sameMark(before: PageSpot | null | undefined, now: PageSpot): boolean {
@@ -314,7 +363,11 @@ export function showFootnotePopover(options: FootnotePopoverOptions): HTMLElemen
       && event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
   };
   const onPress = (event: MouseEvent) => {
-    if (!node.contains(event.target as Node) && !onMark(event)) close();
+    if (node.contains(event.target as Node) || onMark(event)) return leaveKeyboardAway();
+    close();
+    if (!finger || (event.target as Element | null)?.closest?.(TAPPABLE)) return;
+    leaveKeyboardAway();
+    swallowPress(event);
   };
   const onKey = (event: KeyboardEvent) => {
     if (event.key !== 'Escape') return;
@@ -438,6 +491,7 @@ export function hoverFootnotes(
   if (!pages.size) {
     window.addEventListener('keydown', escapeHover, true);
     window.addEventListener('scroll', lookUnderPointer, true);
+    window.addEventListener('pointerdown', notePress, true);
   }
   pages.set(root, watched);
   return () => {
@@ -445,6 +499,7 @@ export function hoverFootnotes(
     if (!pages.size) {
       window.removeEventListener('keydown', escapeHover, true);
       window.removeEventListener('scroll', lookUnderPointer, true);
+      window.removeEventListener('pointerdown', notePress, true);
       // A page that is only drawn anew is back at once.
       queueMicrotask(() => {
         if (!pages.size) last = null;

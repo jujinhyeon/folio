@@ -541,7 +541,11 @@ Plain TypeScript with no DOM lives in `shared/` so both sides import it.
   keeps it (`pinFootnotePopover`) instead of drawing it anew, and `spotAt`
   finds the mark under a press even when something drawn inside it splits it:
   a press on the mark does not close its card, and a press that moves the
-  pointer opens nothing. The waiting mark, the mark under the pointer and the
+  pointer opens nothing. A finger must not bring up the on-screen keyboard: a
+  tap on a mark keeps its `mousedown` from the editor (`pressedByFinger`), a
+  tap outside the card only closes it (`swallowPress`; controls and other marks
+  still get theirs), and text that kept the focus after the reader put the
+  keyboard away loses it (`leaveKeyboardAway`). The waiting mark, the mark under the pointer and the
   mark that Escape dismissed are kept once for all pages, because an embedded
   page, in Reading or in the editor, is a `<Markdown>` with marks of its own
   inside another page: the innermost page under the pointer decides a move
