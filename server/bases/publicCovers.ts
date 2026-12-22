@@ -36,7 +36,7 @@ async function findCovers(entry: PageIndexEntry): Promise<Map<string, Set<string
       if (view.type !== 'cards' || !view.image || splitPropertyId(view.image).source !== 'note') continue;
       for (let offset = 0, total = 1; offset < total; offset += BASE_MAX_LIMIT) {
         const answer = await queryBase({
-          config: config!, viewName: view.name, space: entry.space, viewer: { kind: 'public', space: entry.space },
+          config: { ...config!, views: [view] }, viewName: view.name, space: entry.space, viewer: { kind: 'public', space: entry.space },
           spaceEditor: false, tokenMayWrite: false, thisPageId: entry.id, offset, limit: BASE_MAX_LIMIT,
         }).catch((err: Error) => {
           if (err.name === 'BaseBudgetError') return undefined; // the visitor sees no cards of this view either

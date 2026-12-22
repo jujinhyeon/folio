@@ -215,12 +215,13 @@ describe('bases on a public site (real PG)', () => {
       await fs.writeFile(file, text);
     };
     const gallery = (image: string) => `filters:\n  and:\n    - file.inFolder("shelf")\nformulas:\n  pick: '"private/plan.png"'\nviews:\n  - type: cards\n    name: Shelf\n    image: ${image}\n`;
-    const page = (name: string, image: string) => put(`${name}.md`, `# ${name}\n\n\`\`\`base\n${gallery(image)}\`\`\`\n`);
+    const page = (name: string, image: string, more = '') => put(`${name}.md`, `# ${name}\n\n\`\`\`base\n${gallery(image)}${more}\`\`\`\n`);
     await put('private/plan.png', 'plan');
     await put('private/shelf.png', 'shelf');
     await put('private/book.pdf', 'book');
     await put('shelf/one.md', '---\npicture: private/shelf.png\nbook: private/book.pdf\n---\n# One\n');
     await page('by-formula', 'formula.pick');
+    await page('by-same-name', 'formula.pick', '  - type: cards\n    name: Shelf\n    image: note.picture\n');
     await page('by-property', 'note.picture');
     await page('by-page', 'note.book');
     await storage.scanSpace(pub);
@@ -228,6 +229,7 @@ describe('bases on a public site (real PG)', () => {
     const open = async (file: string, base: string) => (await app.inject(`/files/${pub}/${file}?base=${await id(base)}`)).statusCode;
 
     expect(await open('private/plan.png', 'by-formula.md')).toBe(403);
+    expect(await open('private/plan.png', 'by-same-name.md')).toBe(403);
     expect(await open('private/shelf.png', 'by-property.md')).toBe(200);
     expect(await open('private/book.pdf', 'by-page.md')).toBe(200);
     await pageAccess.setAccess(owner, (await storage.getEntry(await id('private/book.pdf')))!, 'restricted', []);
