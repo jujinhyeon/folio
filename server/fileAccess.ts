@@ -310,6 +310,8 @@ async function mayReadFromPageSet(
   relPath: string,
   allowedIds: ReadonlySet<string>,
   sourceBatches: ReadonlyArray<() => Promise<Iterable<PageSource>> | Iterable<PageSource>>,
+  /** Another way a page of the set shows the file. It gets the pages that may grant it, and is asked last. */
+  shownBy?: (eligible: ReadonlySet<string>) => Promise<boolean>,
 ): Promise<boolean> {
   const pages = await pagesAt(space, relPath);
   if (pages.length > 0 && pages.every((page) => allowedIds.has(page.id))) return true;
@@ -331,7 +333,7 @@ async function mayReadFromPageSet(
     );
     if (rows.length > 0) return true;
   }
-  return false;
+  return shownBy ? shownBy(eligible) : false;
 }
 
 /** Share-token caller: the share's own pages, and what those pages reference (module doc). */
@@ -364,11 +366,12 @@ export async function publicMayReadFile(space: string, relPath: string, basePage
     const rows = await query<{ id: string; path: string; kind: PageKind }>('SELECT id, path, kind FROM pages_index WHERE space_slug = $1', [space]);
     return rows.filter((row) => allowed.has(row.id)).map((row) => ({ id: row.id, space, relPath: row.path, kind: row.kind, absPath: path.join(root, row.path) }));
   };
-  if (await mayReadFromPageSet(space, relPath, allowed, [sources])) return true;
-  const base = allowed.has(basePageId) ? await storage.getEntry(basePageId) : undefined;
-  if (base?.space !== space) return false;
-  const coverOf = (await publicBaseCovers(base)).get(relPath) ?? [];
-  return (await canGrantFile(new Set([...coverOf].filter((id) => allowed.has(id))), relPath)).size > 0;
+  return mayReadFromPageSet(space, relPath, allowed, [sources], async (eligible) => {
+    // Both the page that holds the base and the listed page must be able to grant the file: a guest may edit either.
+    const base = eligible.has(basePageId) ? await storage.getEntry(basePageId) : undefined;
+    if (base?.space !== space) return false;
+    return [...(await publicBaseCovers(base)).get(relPath) ?? []].some((id) => eligible.has(id));
+  });
 }
 
 /** Session caller: throws (401/403/404) unless the user may read this file (module doc). */

@@ -17,6 +17,7 @@ import { deleteTestSpace, setUpTestSchema } from '../db/testSchema.js';
 import { HttpError } from '../errors.js';
 import { registerFileRoutes } from '../fileAccess.js';
 import * as pageAccess from '../pageAccess.js';
+import { createShareLink } from '../shares.js';
 import { registerPublicSiteRoutes } from '../publicSiteRoutes.js';
 import * as storage from '../storage.js';
 
@@ -205,5 +206,35 @@ describe('bases on a public site (real PG)', () => {
     expect(await open(file('plain'))).toBe(403);
     await pageAccess.setAccess(owner, (await storage.getEntry(base))!, 'restricted', []);
     expect(await open(shown.plain)).toBe(404);
+  });
+
+  it('opens no file through a cover that a formula, a guest or the path of a restricted page names', async () => {
+    const put = async (rel: string, text: string) => {
+      const file = path.join(storage.getSpaceDir(pub), rel);
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, text);
+    };
+    const gallery = (image: string) => `filters:\n  and:\n    - file.inFolder("shelf")\nformulas:\n  pick: '"private/plan.png"'\nviews:\n  - type: cards\n    name: Shelf\n    image: ${image}\n`;
+    const page = (name: string, image: string) => put(`${name}.md`, `# ${name}\n\n\`\`\`base\n${gallery(image)}\`\`\`\n`);
+    await put('private/plan.png', 'plan');
+    await put('private/shelf.png', 'shelf');
+    await put('private/book.pdf', 'book');
+    await put('shelf/one.md', '---\npicture: private/shelf.png\nbook: private/book.pdf\n---\n# One\n');
+    await page('by-formula', 'formula.pick');
+    await page('by-property', 'note.picture');
+    await page('by-page', 'note.book');
+    await storage.scanSpace(pub);
+    const id = async (rel: string) => (await storage.getEntryIdByExactPath(pub, rel))!;
+    const open = async (file: string, base: string) => (await app.inject(`/files/${pub}/${file}?base=${await id(base)}`)).statusCode;
+
+    expect(await open('private/plan.png', 'by-formula.md')).toBe(403);
+    expect(await open('private/shelf.png', 'by-property.md')).toBe(200);
+    expect(await open('private/book.pdf', 'by-page.md')).toBe(200);
+    await pageAccess.setAccess(owner, (await storage.getEntry(await id('private/book.pdf')))!, 'restricted', []);
+    expect(await open('private/book.pdf', 'by-page.md')).toBe(403);
+
+    // An edit link lets a guest rewrite the page that holds the base.
+    await createShareLink(await id('by-property.md'), owner.id, 'edit', 'https://wiki.example.com');
+    expect(await open('private/shelf.png', 'by-property.md')).toBe(403);
   });
 });

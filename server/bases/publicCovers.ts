@@ -5,6 +5,7 @@
  */
 import type { BaseQueryResponse } from '../../shared/bases/types.js';
 import { BASE_MAX_LIMIT } from '../../shared/bases/types.js';
+import { splitPropertyId } from '../../shared/bases/expr.js';
 import { parseBaseConfig } from '../../shared/bases/parse.js';
 import { attachmentUrl } from '../../shared/attachmentUrls.js';
 import { baseFenceSources } from '../../shared/markdownFences.js';
@@ -31,7 +32,8 @@ async function findCovers(entry: PageIndexEntry): Promise<Map<string, Set<string
   for (const text of await publicBaseSources(entry)) {
     const { config } = parseBaseConfig(text);
     for (const view of config?.views ?? []) {
-      if (view.type !== 'cards' || !view.image) continue;
+      // Only a property of the listed page itself names a cover that opens. A formula can name any file of the space.
+      if (view.type !== 'cards' || !view.image || splitPropertyId(view.image).source !== 'note') continue;
       for (let offset = 0, total = 1; offset < total; offset += BASE_MAX_LIMIT) {
         const answer = await queryBase({
           config: config!, viewName: view.name, space: entry.space, viewer: { kind: 'public', space: entry.space },
