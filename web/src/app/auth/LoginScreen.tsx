@@ -108,21 +108,31 @@ function useSsoAuthError(): string | null {
 
 const AUTO_SSO_ATTEMPT = 'folio:sso:auto-start';
 const SHARED_SSO_UNTIL = 'folio:sso:in-progress';
+const SIGNED_OUT = 'folio:sso:signed-out';
 // The OIDC state cookie belongs to the browser and lasts ten minutes (server/auth/oidc.ts).
 const FLOW_LIFETIME_MS = 10 * 60_000;
 
-/** A tab that was signed out or just tried automatic SSO must wait for an explicit retry. */
+/** A tab that just tried automatic SSO must wait for an explicit retry. `null`: a session exists again. */
 export function rememberAutoSsoAttempt(provider: string | null) {
   try {
     if (provider) window.sessionStorage.setItem(AUTO_SSO_ATTEMPT, provider);
     else {
       window.sessionStorage.removeItem(AUTO_SSO_ATTEMPT);
       window.localStorage.removeItem(SHARED_SSO_UNTIL);
+      window.localStorage.removeItem(SIGNED_OUT);
     }
     return true;
   } catch {
     return false;
   }
+}
+
+/** After an explicit sign-out no tab of this browser starts SSO by itself until someone signs in again. */
+export function rememberSignOut(provider: string) {
+  rememberAutoSsoAttempt(provider);
+  try {
+    window.localStorage.setItem(SIGNED_OUT, '1');
+  } catch { /* Without localStorage no tab starts automatically. */ }
 }
 
 function automaticStartUrl({ autoSsoProvider, ssoProviders }: LoginScreenProps) {
@@ -131,7 +141,7 @@ function automaticStartUrl({ autoSsoProvider, ssoProviders }: LoginScreenProps) 
   const query = new URLSearchParams(window.location.search);
   if (query.has('local') || query.has('authError')) return null;
   try {
-    if (window.sessionStorage.getItem(AUTO_SSO_ATTEMPT) === provider.slug) return null;
+    if (window.sessionStorage.getItem(AUTO_SSO_ATTEMPT) === provider.slug || window.localStorage.getItem(SIGNED_OUT)) return null;
   } catch {
     return null;
   }
@@ -147,7 +157,7 @@ export function LoginScreen(props: LoginScreenProps) {
   const client = useQueryClient();
   useEffect(() => {
     const refresh = (event: StorageEvent) => {
-      if (event.key === SHARED_SSO_UNTIL && event.newValue === null) {
+      if ((event.key === SHARED_SSO_UNTIL || event.key === SIGNED_OUT) && event.newValue === null) {
         void client.invalidateQueries({ queryKey: ['auth', 'state'] });
       }
     };
@@ -164,7 +174,7 @@ export function LoginScreen(props: LoginScreenProps) {
     const foreground = () => document.visibilityState === 'visible' && document.hasFocus();
     function start() {
       if (disposed || started.current || !foreground()) return;
-      if (Number(localStorage.getItem(SHARED_SSO_UNTIL)) > Date.now() || !rememberAutoSsoAttempt(provider!)) {
+      if (localStorage.getItem(SIGNED_OUT) || Number(localStorage.getItem(SHARED_SSO_UNTIL)) > Date.now() || !rememberAutoSsoAttempt(provider!)) {
         setStartUrl(null);
         return;
       }

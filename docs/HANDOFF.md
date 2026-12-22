@@ -19,7 +19,13 @@ opens the floating formatting menu independently of this setting.
 
 Record changes integrated into `main` in the [fork changelog](../CHANGELOG-CUSTOM.md), with the commit or pull request for each entry.
 
-An installation can enable blog publishing for one space with `FOLIO_BLOG_SPACE`. A document that holds a ```base block and has no `date` lists other pages: it is public without a date and is not an article (`blog_listing` in `db/migrations/071_blog_listing_pages.sql`, the `listing` blog field from `listsPages` in `server/blogPublishing.ts`). `published: false` hides such a document, and so does front matter that indexing marks with an issue: front matter that cannot be read, a `published` that is not a boolean, an invalid `date` or an invalid `slug`. Such a document with a valid `date` is an article. `FOLIO_BLOG_INDEX_IDS` and the `index_ids` column of `blog_settings` are no longer read. Set `FOLIO_BLOG_UNDATED_IDS` only to the IDs of articles already public when the feature is enabled whose original publication date is unknown. Other articles require a `date` with a UTC offset or `Z`. An explicit `published: false` withdraws an article. A future date schedules publication. The first public transition and historical slugs are operational records in PostgreSQL. Keep them when restoring a site. Before reverting to a release without the blog policy, close public access to the blog while it has unpublished articles.
+An installation can enable blog publishing for one space with `FOLIO_BLOG_SPACE`. A document that holds a ```base block and has no `date` lists other pages: it is public without a date and is not an article (`blog_listing` in `db/migrations/071_blog_listing_pages.sql`, the `listing` blog field from `listsPages` in `server/blogPublishing.ts`). `published: false` hides such a document, and so does front matter that indexing marks with an issue: front matter that cannot be read, a `published` that is not a boolean, an invalid `date` or an invalid `slug`. Such a document with a valid `date` is an article. `FOLIO_BLOG_INDEX_IDS` and the `index_ids` column of `blog_settings` are no longer read. Set `FOLIO_BLOG_UNDATED_IDS` only to the IDs of articles already public when the feature is enabled whose original publication date is unknown. Other articles require a `date` with a UTC offset or `Z`. An explicit `published: false` withdraws an article. A future date schedules publication. The first public transition and historical slugs are operational records in PostgreSQL. Keep them when restoring a site. An open blog page asks for its content again when the tab gets the focus: `confirmedData` (`web/src/app/public/confirmedData.ts`) keeps the page, the tree and the graph on screen until the server refuses them (401, 403, 404 or 410), and hides a cached answer until the first one after the mount. All addresses of a site share one site-info query, so the site view and its pinned theme stay mounted between posts. Before reverting to a release without the blog policy, close public access to the blog while it has unpublished articles.
+
+The publication rules stay with a space after `FOLIO_BLOG_SPACE` is removed or names another space: its `blog_settings` row remains and its unpublished articles stay closed. This is deliberate. Dropping the rules would make every withdrawn, scheduled and undated article public.
+
+When a page gives up an address it never published, the article that waits for that address gets it (`refresh_waiting_blog_posts` in `db/migrations/074_blog_recalculation.sql`). In a repository with a light footprint, a file that comes back after a delete keeps its page ID, historical slugs and first publication when its content is the same, or when its explicit `slug` names an address of a page that no longer exists (`formerBlogIdentity` in `server/storage.ts`). A live page or a page in the trash never loses its address this way. A space in the trash keeps these records in its snapshot. A page insert or move recalculates that page only. A page removal, or a move of a page with its own access rule, recalculates the space once per transaction.
+
+The page properties API returns a document's front matter timestamp with the UTC offset the file has. `offsetDates` names the keys whose date needs one: `date` in the blog space. The properties panel keeps an existing offset, and gives a new `date` there the browser's offset for that day (`storedDate` in `web/src/app/properties/propertyValues.ts`).
 
 Published articles have a stable `/posts/<slug>` address. Use `slug` to choose the address and `toc: false` to hide the automatic outline for one article. Public gateways that allow specific paths must forward GET and HEAD for `/posts/<slug>` to the public site, and GET for `/api/link-preview/image.png`, the generated picture that a page without a cover names as its `og:image`. Routes on the instance host use the site's existing `/public/<space>` prefix.
 
@@ -39,11 +45,15 @@ Guest artifact URLs under `/art/guest/` recheck the current share or publication
 
 The share header displays the Folio mark, page title and access mode. The product introduction card has been removed.
 
-The document reader and offline PWA reader register `remark-cjk-friendly/parseOnly` alongside GFM. Both recognize emphasis boundaries next to CJK text. The live editor uses a separate CodeMirror grammar.
+The document reader and offline PWA reader register `remark-cjk-friendly/parseOnly` alongside GFM. Both recognize emphasis boundaries next to CJK text. The outline, the notes panel and page titles (`parseMarkdownBody` in `headings.ts`, `shared/inlineText.ts`) use the same plugin, so a label reads as the page shows it. The server's page index (`server/markdownAst.ts`) does not: its heading labels keep such markers, its slugs are the same. The live editor uses a separate CodeMirror grammar.
 
 Migration 067 records page grants for stored attachments and repository-file grants for guest-editable pages. It reconstructs legacy stored-asset grants from indexed references and preserves unlinked drafts for the recorded uploader. Earlier edit-share roots have no trustworthy record of approved references. Their owners can reattach the intended files. Public and share readers use page-scoped URLs. Attachment responses use `private, no-store`. Content cached under an older release follows its original expiry.
 
 Open guest collaboration sockets recheck their share or publication for every batch of changes in either direction. Saving an unrelated change in an authenticated session leaves earlier guest-added attachment links unapproved. A deliberate signed paste of a stored attachment the editor can read, or an upload to the page, authorizes that attachment.
+
+Every signed-in way of writing a page binds the stored attachments its author can read: the page API, MCP, table rows and cells, and an accepted proposal (`saveSubmittedBody` and `saveSubmittedCells` in `server/assetRoute.ts`). A proposal uses the rights of the person who proposed it, never the reviewer's, so an attachment only the reviewer can read stays closed.
+
+When a scan removes a page whose file is gone, migration `073_retired_asset_grants.sql` keeps its attachment grants aside. They return when the same page ID comes back in the same space. The grants of a restricted page are not kept, because the page comes back without its restriction. A page deleted in Folio keeps its grants in its trash item only, and a purge removes them.
 
 A trash restore holds the destination’s file permissions until the saved grants are installed. Restoring a pre-067 trash item begins with an empty repository-file grant list because its prior editor approvals are unknown. An interrupted restore can be retried after indexing when the saved paths still have the same page IDs. If that identity check fails or the process stopped between the file move and indexing, recover the database and files together from the pre-restore backup before retrying. The pending row preserves the original destination and blocks purging its trash item.
 
@@ -247,7 +257,8 @@ Claude artifact, a Cursor canvas, any self-contained HTML. Code: `server/artifac
 ### Real-time collaboration
 
 Documents use the effective page role for both the body and its properties. An editor can type
-in place when the document arrives. A viewer gets rendered Markdown. Each new document gets
+in place when the document and the page role have arrived. A document created offline and open during its sync
+keeps the space role until the first page role arrives, so its editor stays mounted. A viewer gets rendered Markdown. Each new document gets
 its own editor session. Opening an ordinary document with a missing title leaves the file intact
 until a local edit repairs the title.
 
@@ -255,8 +266,13 @@ The collaborative reader keeps a Markdown syntax tree for each text segment and 
 the sanitized HTML of unchanged regions. It reconciles generated blocks against their
 previous markup so edits preserve reader focus, text selections and mounted widgets.
 Heading ids and table, note and to-do indices are assigned in document order. Ordinary
-link definitions are scoped to their original segment. Footnotes, glossary definitions
-and cross-block HTML stay together so other parts of the page can refer to them.
+link definitions are scoped to their original segment. Glossary definitions and
+cross-block HTML stay together so other parts of the page can refer to them.
+Footnotes belong to the whole page (`markdown/footnotes.ts`): `readFootnotes` collects the
+notes of all regions, parses each region that holds `[^` with their ids and numbers the
+marks in document order. A region is drawn again only when its own text or numbers change.
+The notes leave the region they are written in for one last region, the list. The ids of an
+embedded page carry a prefix of that drawing (`embedFootnotePrefix`).
 The outline worker parses one body snapshot for its headings, notes and to-dos. It takes
 the most recent queued snapshot when a scan finishes. If workers are unavailable, the
 same analysis runs on the main thread.
@@ -370,8 +386,12 @@ gets a separate line only after creation succeeds.
 `block-editing.ts` shares operations between shortcuts and the handle.
 `block-selection.ts` distinguishes a block selection from a text range so
 the preview keeps covered widgets folded and the floating text bar stays
-out of the way. Document changes cancel an active drag. A structural edit
-uses one CodeMirror transaction with its own Yjs undo boundary. Keyboard
+out of the way. Document changes cancel an active drag. A remote edit maps
+the block selection and the target of an open block or insert menu, and the
+menu closes only when that edit touches its target. A structural edit
+uses one CodeMirror transaction with its own Yjs undo boundary. The same
+transaction renumbers the ordered lists that gained or lost items
+(`renumberLists`), because live preview shows the numbers as written. Keyboard
 moves stay between siblings. A drag can match another paragraph or list
 item's indentation. A vertical guide joins two plain paragraphs in a
 columns table after checking the GFM round trip. Conversion is limited to simple, non-nested blocks.
@@ -379,7 +399,8 @@ The block commands depend on a complete parse. Very large documents can
 need time to finish parsing before a handle appears.
 
 The live editor uses Space after `[]`, `>` and `"` for tasks, toggles and
-quotes. Pasting Markdown bypasses these shortcuts. Cmd/Ctrl+K on selected
+quotes. They add a blank line when Markdown would read the next line as
+part of the new block. Pasting Markdown bypasses these shortcuts. Cmd/Ctrl+K on selected
 text wins over the shell switcher. The live `@` picker reuses the page
 and people indexes. Relative dates are resolved to local calendar dates.
 `subpage.ts` maps a pending slash command through other edits. If the
@@ -391,7 +412,9 @@ line between blank lines. Renaming or duplicating the marker can stop
 editing. The live editor resolves exact paths in the current space and uses
 the source page's Yjs session. Remote editing checks the effective role
 before connecting and again on save. Other embeds retain the reading
-renderer. A direct synced paragraph may refer to the same page. Nested
+renderer. A direct synced paragraph may refer to the same page: Reading then
+takes its text from the Markdown it shows (`syncedParagraph.ts`), because the
+server cuts it out of the saved page. Nested
 references keep the cycle guard. Drafts check for intervening edits before
 writing. Concurrent disconnected updates still follow the normal Yjs rules.
 
@@ -405,7 +428,9 @@ Plain TypeScript with no DOM lives in `shared/` so both sides import it.
 
 - **Title repair waits for a local edit.** Opening or refetching a page and
   receiving another person's edits leave the document unchanged. The first
-  local edit repairs a missing heading with one insertion. A title that auto-renames the file
+  local edit repairs a missing heading with one insertion. A heading marker
+  that this edit writes is the start of a new title and stays empty.
+  A title that auto-renames the file
   changes the page path, so the editor's services facet is reconfigured in a
   compartment; the CodeMirror view, caret and focus are not rebuilt. Replacing
   the whole document on a page that held only its title (`# Title`) is a title
@@ -491,14 +516,21 @@ Plain TypeScript with no DOM lives in `shared/` so both sides import it.
   cell, the commit rebuilds the grid, and the link is gone before its click.
 - **Footnotes** (`editor/footnotes.ts`, `markdown/footnotePopover.ts`): the
   editor reads the notes of the document with a line scanner that follows GFM
-  (indented and lazy lines, fenced code skipped, the first of two notes with
-  one label wins) and marks `[^label]` only where a note exists, outside code.
-  Lezer has no footnote syntax, and a note that is one address parses as a
-  link definition, so `indirectLink` (`reference-links.ts`) ignores names that
-  start with `^`. A mark in a closed table cell is painted with the CSS Custom
-  Highlight API (`folio-footnote`), as cell comments are, and a press on it is
-  found by the rectangles of its range and stopped before the cell opens; an
-  open cell is left alone. `hoverFootnotes` opens a card after the pointer
+  (indented and lazy lines, notes in a quote or a list item, the first of two notes with
+  one label wins) and the syntax tree says which marks are text (code, comments, addresses);
+  past the end of a tree that is still being built the lines alone decide. It marks `[^label]` only where a note exists, outside code. `footnotesOf`
+  numbers the notes by their first reference, first in the text and then in
+  the notes, as GFM does. Live preview replaces a mark and the label of a note
+  with the number (atomic, so the caret steps over it and Backspace removes
+  it); a mark with the caret strictly inside shows as written, and the source
+  view only tints it. `footnote-syntax.ts` teaches Lezer the definition
+  (`FootnoteDefinition`), so that an indented second paragraph of a note is a
+  paragraph and not code. A note that is one address still parses as a
+  link definition outside it, so `indirectLink` (`reference-links.ts`) ignores
+  names that start with `^`. In a closed table cell the mark is wrapped in an
+  element that keeps the written text and draws the number with CSS, because
+  the grid reads the text of its cells back; a press on it is stopped before
+  the cell opens, and an open cell is left alone. `hoverFootnotes` opens a card after the pointer
   (not a finger) rests 300 ms on a mark, and that card closes 300 ms after the
   pointer has left the mark and the card. Wikipedia's Popups code gives
   reference previews the same 300 ms (`FETCH_START_DELAY` 150 ms and the 150
@@ -595,8 +627,10 @@ Plain TypeScript with no DOM lives in `shared/` so both sides import it.
 - **Code blocks**: one list of token groups, `web/src/markdown/codeSyntax.ts`,
   colours fenced code in Live edit (`folioHighlight`) and in Reading
   (`codeBlocks.ts`). Reading colours the DOM after it is drawn, with the
-  parsers and the fence-name match (`LanguageDescription.matchLanguageName`)
-  that Live edit uses; the pipeline's HTML stays plain. The colour values are
+  parsers and the fence-name rule (`codeLanguage`) that Live edit uses: a name
+  that contains a known one counts, except for LaTeX, because `text` contains
+  `tex`. `markdown-setup.ts` repeats the rule, and a test compares the two. The
+  pipeline's HTML stays plain. The colour values are
   written twice and kept equal by hand: `--md-syn-*` in `markdown.css` against
   `--folio-ed-syn-*`, `--folio-ed-muted` (punctuation) and `--folio-ed-danger`
   (invalid) in `editor.css`. Only those nine groups match. `folioHighlight`
@@ -712,15 +746,26 @@ the same files.
 ### Offline
 
 The manifest requests `navigate-existing` for captured links. The server
-adds the absolute app identity for installed-app detection. A regular
-document tab can offer a second launch when the browser reports Folio
-installed. The request identifier travels in the URL fragment and is
-removed before routing. The installed window acknowledges only after
-loading the page and confirming access. Only an unchanged tab with one
-history entry tries to close. Browser policy can still prevent closing.
-Chromium 159 reused the window for links from another website but opened
-a second app window on repeat launches from the button. Check both paths,
-cancellation and disabled link capture in a disposable installed profile.
+adds the absolute app identity for installed-app detection
+(`getInstalledRelatedApps`, Chromium only). `installed/openApp.ts` hands a
+document to the app by following its `web+folio:` link, which the manifest
+registers as a protocol handler. The app opens `/open-link`, goes on to the
+document and confirms on the `folio-app` BroadcastChannel. The tab never opens
+or closes a window: the version before this one called `window.open` and
+`window.close`, and readers lost their tab. With no
+confirmation and no loss of focus after four seconds the tab reports a failure.
+"Always open in the app" is a setting of the browser profile (`localStorage`)
+and acts only on a document that starts a tab from outside Folio
+(`startsOnLink`, by the referrer: a link of Folio's own that opens a tab takes its
+`rel` from `newTabRel`). Chromium accepts one external launch without a click and
+blocks the next one until the reader's next input in the browser, so a blocked
+automatic launch offers a button.
+
+To check this flow, use a disposable profile in a headed Chrome and answer both
+prompts, the one for the link and the one for the app. The letters after
+`web+` must be `a` to `z`: Chrome drops a handler such as `web+folio2`
+without a message. Use a scheme of your own (`web+foliotest`) in a test build,
+or macOS can hand the link to an app that is already installed.
 
 An open offline reader schedules expiry at the next saved copy deadline.
 Losing edit access locks unsaved input for copying while read access lasts.
@@ -749,8 +794,10 @@ account-scoped IndexedDB store. The reader accepts drafts only for writable
 copies. On reconnect, readerSync checks the role and submits the original
 body revision and account header. If the saved base still matches the server
 after normalizing line endings and a final newline, the client can retry once
-with the new revision. A competing change or loss of write access
-keeps the draft for copying while read access lasts. Logout, account changes,
+with the new revision. An accepted upload becomes the saved base at once, so
+a draft written during the upload uses the same retry. The reader refuses a
+save only if the text it opened with has changed. A competing change or loss
+of write access keeps the draft for copying while read access lasts. Logout, account changes,
 revocation, expiry and disabling the PWA can remove these drafts. The Yjs
 queue remains separate. Background and periodic sync are optional. The
 next access check for a readable saved page retries missing periodic
@@ -759,15 +806,22 @@ registration, including after a user installs the app.
 The worker uses the worker export condition for Markdown parsing. Test its
 built bundle without a DOM. Incomplete page responses leave saved data alone.
 A temporary attachment outage can keep the last copy of a linked file.
-An access denial drops that file.
+An access denial drops that file. Only a 403 or 404 that carries the account
+header is a denial. A proxy can answer the same codes during a redeploy, and
+those leave copies, drafts and files alone. A stored `/a/<sha>/` file gets
+only a HEAD request to check access. A confirmed role restarts the expiry
+clock even if the draft or the body then fails to sync.
 
 Migration 072 stores encrypted push credentials and session subscriptions.
 Web Push needs an HTTPS PUBLIC_URL and FOLIO_SECRET. Notifications carry
-the unread count. OS sharing uses POST to the worker, which passes the
-preview in a fragment. Signing in again may require sharing again. File
-launches and shared text require an explicit choice of destination and
-confirmation. Test real installation, device integrations and delivery on
-the target platforms before relying on them.
+the unread count. A click focuses an open window and never navigates it. A
+subscription made for a replaced server key counts as off. OS sharing uses
+POST to the worker, which passes the preview in a fragment. Without a worker
+the server redirects the POST to `/capture` and drops the text unread.
+Signing in again may require sharing again. File launches and shared text require an explicit choice of destination and
+confirmation. The dialog and the server read the title with the same
+`shared/pageTitle.ts`. Test real installation, device integrations and
+delivery on the target platforms before relying on them.
 
 ### Access
 
@@ -1033,7 +1087,7 @@ PostgreSQL, not in Git.
   rows, there are fewer than two, or the parent cannot be read (a broken
   front matter, say): the page itself is still served. `PublicPost` draws
   `PublicSeries` in the title slot after the date, in any public space, not
-  only a blog: the parent's link, the list (every row a link, the current one
+  only a blog (a page that is not a blog post keeps the reading outline): the parent's link, the list (every row a link, the current one
   `aria-current`), then a bar with the list toggle, the position and links to
   the previous and next page. The toggle keeps the visitor's last choice for
   every series while the app is loaded. `PublicSeriesLinks` ends the page
@@ -1601,10 +1655,9 @@ Each of these was a real defect. They are here so that nobody pays twice.
   mark inside a note shows as written in the editor's card: these previews
   draw their own Markdown, where a footnote would be numbered apart from the
   page.
-- Reading renders the text on either side of a Mermaid diagram, a base, a page
-  tree or an embedded form apart (`readingDocument.ts`), so a mark and its
-  note on opposite sides of such a block are not joined: the mark stays plain
-  text and opens no card, while the editor highlights it. A card of Reading
+- "Highlight changes" in the compare view draws each run of changed or
+  unchanged blocks as a page of its own (`VersionBody.tsx`), so a mark and its
+  note in two runs are not joined there. A card of Reading
   closes whenever the page is drawn anew (`rendered` changes): when the names
   of links and mentions arrive just after the page opens, and on an edit of
   someone else in live Reading.

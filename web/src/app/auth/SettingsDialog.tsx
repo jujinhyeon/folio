@@ -9,6 +9,7 @@ import { setUiLanguage } from '../../i18n';
 import { Modal } from '../ui/Modal';
 import { api, ApiError } from '../api';
 import { SessionsList } from '../sessions/SessionsList';
+import { OpenInAppSetting } from '../installed/OpenInApp';
 import { useToast } from '../ui/Toast';
 import '../i18n/register';
 import { UI_LANGUAGES, languageName } from '../../i18n/languages';
@@ -89,6 +90,7 @@ export function SettingsDialog({ user, onClose }: SettingsDialogProps) {
             options={LANGUAGE_OPTIONS}
           />
         </Field>
+        <OpenInAppSetting />
         <Field label={t('sessions.title')}>
           <SessionsList />
         </Field>

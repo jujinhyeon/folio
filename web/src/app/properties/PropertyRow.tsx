@@ -14,6 +14,7 @@ import {
   isFlatList,
   parseNumberInput,
   sameValue,
+  storedDate,
 } from './propertyValues';
 import '../i18n/register';
 
@@ -143,9 +144,9 @@ function NumberEditor({ name, value, autoFocus, onCommit, onUnchanged }: EditorP
   );
 }
 
-function DateEditor({ name, value, kind, autoFocus, onCommit, onUnchanged }: EditorProps & { kind: 'date' | 'datetime' }) {
+function DateEditor({ name, value, kind, needsOffset, autoFocus, onCommit, onUnchanged }: EditorProps & { kind: 'date' | 'datetime'; needsOffset: boolean }) {
   const initial = kind === 'date' ? dateInputValue(value) : datetimeInputValue(value);
-  const field = useFieldCommit(initial, (text) => (text ? text : null), onCommit, onUnchanged);
+  const field = useFieldCommit(initial, (text) => storedDate(text, value, needsOffset), onCommit, onUnchanged);
   return (
     <>
       <input
@@ -326,13 +327,15 @@ export interface PropertyRowProps {
   folioStatus?: boolean;
   /** Another user removed this property while it was being edited here: the row stays, saying so (Enter puts it back). */
   removedRemotely?: boolean;
+  /** This key's date is stored with a UTC offset (PagePropertiesResponse.offsetDates). */
+  needsOffset?: boolean;
   onCommit: (key: string, value: unknown) => void;
   onRemove: (key: string) => void;
   onCancelDraft: () => void;
 }
 
 /** One front matter property: its name, the editor its type calls for (or a read-only view), and a remove button. */
-export function PropertyRow({ name, builtInLabel, value, type, foreign, locked, canEdit, draft, folioStatus = true, removedRemotely, onCommit, onRemove, onCancelDraft }: PropertyRowProps) {
+export function PropertyRow({ name, builtInLabel, value, type, foreign, locked, canEdit, draft, folioStatus = true, removedRemotely, needsOffset = false, onCommit, onRemove, onCancelDraft }: PropertyRowProps) {
   const { t, i18n } = useTranslation('app');
   const readOnly = !canEdit || Boolean(foreign) || Boolean(locked);
   const kind = readOnly ? 'readonly' : editorKindFor(name, type, value, folioStatus);
@@ -363,7 +366,7 @@ export function PropertyRow({ name, builtInLabel, value, type, foreign, locked, 
         {kind === 'text' && <TextEditor {...editor} />}
         {kind === 'number' && <NumberEditor {...editor} />}
         {kind === 'checkbox' && <CheckboxEditor {...editor} />}
-        {(kind === 'date' || kind === 'datetime') && <DateEditor {...editor} kind={kind} />}
+        {(kind === 'date' || kind === 'datetime') && <DateEditor {...editor} kind={kind} needsOffset={needsOffset} />}
         {kind === 'status' && <StatusEditor {...editor} />}
         {kind === 'chips' && <ChipsEditor {...editor} type={type} />}
         {removedRemotely && <p role="status" className="px-1.5 pt-0.5 text-xs text-amber-700 dark:text-amber-300">{t('properties.remoteRemoved')}</p>}

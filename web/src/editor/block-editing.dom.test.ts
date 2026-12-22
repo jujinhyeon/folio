@@ -17,6 +17,7 @@ import { dateOptions, mentionCompletions } from './mentions';
 import { clearPageIndex } from './page-index';
 import { clearMentionIndex } from './mention-index';
 import { slashMenu } from './slash-menu';
+import { openSearchPanel, searchPanelOpen } from '@codemirror/search';
 import { protectPageTitle } from './protected-title';
 
 Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
@@ -557,4 +558,217 @@ it('keeps formatted lines together when lifting an indented paragraph after Shif
   expect(key(view, 'Escape')).toBe('\u2003**First  \n\u2003Second**');
   key(view, 'Tab', { shiftKey: true });
   expect(view.state.doc.toString()).toBe('Parent\n\n**First  \nSecond**');
+});
+
+/** Types as the browser does: each input handler sees the character first. */
+function type(view: EditorView, text: string) {
+  for (const char of text) {
+    const { from, to } = view.state.selection.main;
+    const insert = () => view.state.update(view.state.replaceSelection(char), { userEvent: 'input.type' });
+    if (!view.state.facet(EditorView.inputHandler).some(handler => handler(view, from, to, char, insert))) view.dispatch(insert());
+  }
+}
+
+function remoteInsert(at: number, text: string) {
+  const other = new Y.Doc();
+  docs.push(other);
+  Y.applyUpdate(other, Y.encodeStateAsUpdate(docs[0]));
+  other.getText('content').insert(at, text);
+  Y.applyUpdate(docs[0], Y.encodeStateAsUpdate(other));
+}
+
+it('counts a numbered list on after a block edit, in one undo step', () => {
+  const doc = '1. A\n2. B\n3. C';
+  const drop = (view: EditorView) => levelDrop(view.state, activeBlocks(view.state)!, blockAt(pageBlocks(view.state), view.state.doc.length)!, true)!(view);
+  for (const [before, at, run, after] of [
+    [doc, 'A', view => key(view, 'ArrowDown', { altKey: true }), '1. B\n2. A\n3. C'],
+    [doc, 'A', view => key(view, 'd', mod), '1. A\n2. A\n3. B\n4. C'],
+    [doc, 'A', view => { key(view, 'Escape'); key(view, 'Delete'); }, '1. B\n2. C'],
+    [doc, 'B', view => { key(view, 'Escape'); key(view, 'Tab'); }, '1. A\n   1. B\n2. C'],
+    [doc + '\n\nD', 'D', view => convertBlocks(view, activeBlocks(view.state)!, 'ordered'), doc + '\n\n4. D'],
+    [doc + '\n\nD', 'D', view => moveBlocks(view, activeBlocks(view.state)!, 1), '1. A\n\nD\n\n2. B\n3. C'],
+    ['1. A\n   1. B\n   2. C\n2. D', 'B', drop, '1. A\n   1. C\n2. D\n3. B'],
+    ['1. A\n   1. B\n   2. C\n\n- D', 'C', drop, '1. A\n   1. B\n\n- D\n1. C'],
+  ] as [string, string, (view: EditorView) => void, string][]) {
+    const view = mount(before, at);
+    run(view);
+    expect(view.state.doc.toString()).toBe(after);
+    key(view, 'z', mod);
+    expect(view.state.doc.toString()).toBe(before);
+  }
+});
+
+it('nests an item with a line that continues it from the margin', () => {
+  const view = mount('- A\n  - B\n  - C\ncontinued', '- C');
+  key(view, 'Escape');
+  key(view, 'Tab');
+  expect(view.state.doc.toString()).toBe('- A\n  - B\n    - C\ncontinued');
+});
+
+it('keeps the children of an item whose number gets longer', () => {
+  const items = Array.from({ length: 9 }, (_, i) => i + 1 + '. Item');
+  const view = mount([...items.slice(0, 8), '9. Last', '   - Child'].join('\n'), '1. Item');
+  expect(key(view, 'd', mod)).toBe('2. Item');
+  expect(view.state.doc.toString()).toMatch(/\n10\. Last\n {4}- Child$/);
+});
+
+it('leaves the numbers of a list alone when only its neighbour changes', () => {
+  const view = mount('Text\n\n1. A\n1. B', 'Text');
+  key(view, 'd', mod);
+  expect(view.state.doc.toString()).toBe('Text\n\nText\n\n1. A\n1. B');
+});
+
+it('makes a quotation from a typed quotation mark, which closes itself', () => {
+  const view = mount('# Title\n\n', '# Title\n\n');
+  type(view, '" Said');
+  expect(view.state.doc.toString()).toBe('# Title\n\n> Said');
+});
+
+it('keeps the line below a typed task, toggle or quotation out of the new block', () => {
+  for (const [marker, markdown] of [['[]', '- [ ] '], ['>', '> [!toggle]- '], ['"', '> ']]) {
+    const view = mount('Above\nBelow', 'Above');
+    key(view, 'Enter');
+    type(view, marker + ' New');
+    expect(view.state.doc.toString()).toBe('Above\n' + markdown + 'New\n\nBelow');
+    expect(pageBlocks(view.state)).toHaveLength(3);
+  }
+  const list = mount('[]\n- [ ] Next', '[]');
+  type(list, ' New');
+  expect(list.state.doc.toString()).toBe('- [ ] New\n- [ ] Next');
+});
+
+it('keeps blocks selected while another author edits elsewhere', () => {
+  const view = mount('First\n\nSecond\n\nThird', 'Second');
+  key(view, 'Escape');
+  remoteInsert(5, ' line');
+  key(view, 'ArrowDown', { altKey: true });
+  expect(view.state.doc.toString()).toBe('First line\n\nThird\n\nSecond');
+  remoteInsert(0, 'Intro\n\n');
+  expect(key(view, 'ArrowUp', { shiftKey: true })).toBe('Third\n\nSecond');
+  key(view, 'Delete');
+  expect(view.state.doc.toString()).toBe('Intro\n\nFirst line');
+});
+
+it('keeps the block menu open while another author edits elsewhere', () => {
+  const view = mount('First\n\nSecond\n\nThird', 'Second');
+  const menu = () => document.querySelector<HTMLElement>('[data-variant="blocks"]');
+  const open = () => key(view, '/', { ...mod, code: 'Slash' });
+  open();
+  remoteInsert(5, ' line');
+  Array.from(menu()!.querySelectorAll('button')).find(button => button.textContent === 'Delete')!.click();
+  expect(view.state.doc.toString()).toBe('First line\n\nThird');
+  open();
+  remoteInsert(view.state.doc.length, '!');
+  expect(menu()).toBeNull();
+});
+
+it('inserts at the moved line when another author edits above an open insert menu', () => {
+  const view = mount('First\n\nSecond', 'Second');
+  setLineGeometry(view);
+  view.scrollDOM.dispatchEvent(new MouseEvent('mousemove', { clientX: 80, clientY: view.documentTop + 27 }));
+  view.dom.querySelector<HTMLButtonElement>('.folio-block-add')!.click();
+  const search = document.querySelector<HTMLInputElement>('[data-variant="insert"] input')!;
+  search.value = 'h2';
+  search.dispatchEvent(new Event('input'));
+  remoteInsert(0, 'Intro\n\n');
+  search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  expect(view.state.doc.toString()).toBe('Intro\n\nFirst\n\n## \n\nSecond');
+});
+
+it('lifts, nests and drops tab-indented items with their children', () => {
+  const doc = '- A\n\t- B\n\t\t- C';
+  const lifted = mount(doc, '- B');
+  key(lifted, 'Tab', { shiftKey: true });
+  expect(lifted.state.doc.toString()).toBe('- A\n- B\n\t- C');
+  key(lifted, 'Tab');
+  expect(lifted.state.doc.toString()).toBe(doc);
+  const numbered = mount('1. A\n\t1. B\n\t2. C\n\t\t- D', '2. C');
+  key(numbered, 'Tab');
+  expect(numbered.state.doc.toString()).toBe('1. A\n\t1. B\n\t\t1. C\n\t\t\t- D');
+  const mixed = mount('- A\n  - B\n\t- C\n- D', '- B');
+  levelDrop(mixed.state, activeBlocks(mixed.state)!, blockAt(pageBlocks(mixed.state), mixed.state.doc.length)!, true)!(mixed);
+  expect(pageBlocks(mixed.state)).toHaveLength(3);
+});
+
+it('checks a task inside a toggle or a quotation', () => {
+  for (const lead of ['> [!toggle]+ Summary\n> ', '> ', '> > ']) {
+    const view = mount(lead + '- [ ] Review', 'Review');
+    key(view, 'Enter', mod);
+    expect(view.state.doc.toString()).toBe(lead + '- [x] Review');
+  }
+  const code = '> ```\n> - [ ] Review\n> ```';
+  const literal = mount(code, 'Review');
+  key(literal, 'Enter', mod);
+  expect(literal.state.doc.toString()).not.toContain('[x]');
+});
+
+it('closes the find panel with Escape before it selects a block', () => {
+  const view = mount('Text', 'Text');
+  openSearchPanel(view);
+  view.focus();
+  expect(key(view, 'Escape')).toBe('');
+  expect(searchPanelOpen(view.state)).toBe(false);
+  expect(key(view, 'Escape')).toBe('Text');
+});
+
+it('takes back Shift+Enter with one Backspace', () => {
+  for (const [doc, at] of [['FirstSecond', 'First'], ['First', 'First'], ['Parent\n\n\u2003FirstSecond', 'First']]) {
+    const view = mount(doc, at);
+    key(view, 'Enter', { shiftKey: true });
+    key(view, 'Backspace');
+    expect(view.state.doc.toString()).toBe(doc);
+  }
+});
+
+it('moves a list item that holds only a formula or an embed as an item', () => {
+  for (const item of ['- $$x$$', '- ![[note]]']) {
+    const view = mount('- A\n' + item + '\n- C', '- C');
+    key(view, 'ArrowUp', { altKey: true });
+    expect(view.state.doc.toString()).toBe('- A\n- C\n' + item);
+  }
+});
+
+it('leaves no empty line in a list after its only child is deleted', () => {
+  const view = mount('- A\n  - B\n- C', '- B');
+  key(view, 'Escape');
+  key(view, 'Delete');
+  expect(view.state.doc.toString()).toBe('- A\n- C');
+});
+
+it('lifts the last child when it is dropped on the lower half of its parent', () => {
+  const doc = '- A\n  - B\n    - C';
+  const view = mount(doc, 'A');
+  setLineGeometry(view);
+  view.scrollDOM.getBoundingClientRect = () => new DOMRect(0, 0, 800, 400);
+  const row = (n: number) => view.documentTop + (n - 1) * 24;
+  view.scrollDOM.dispatchEvent(new MouseEvent('mousemove', { clientX: 40, clientY: row(2) + 5 }));
+  view.dom.querySelector<HTMLButtonElement>('.folio-block-handle')!
+    .dispatchEvent(new MouseEvent('mousedown', { clientX: 10, clientY: row(2) + 5, bubbles: true, cancelable: true }));
+  const point = { clientX: 100, clientY: row(1) + 18 };
+  window.dispatchEvent(new MouseEvent('mousemove', point));
+  window.dispatchEvent(new MouseEvent('mouseup', point));
+  expect(view.state.doc.toString()).toBe('- A\n- B\n  - C');
+  key(view, 'z', mod);
+  expect(view.state.doc.toString()).toBe(doc);
+});
+
+it('leaves Escape and Enter in the subpage title to a running composition', async () => {
+  const view = mount('/page', '/page');
+  const menu = slashMenu(new CompletionContext(view.state, 5, false))!;
+  const item = menu.options[0];
+  if (typeof item.apply !== 'function') throw Error('missing command');
+  item.apply(view, item, menu.from, 5);
+  await Promise.resolve();
+  const input = document.querySelector<HTMLInputElement>('.folio-subpage input')!;
+  const press = (key: string, isComposing: boolean) => {
+    const event = new KeyboardEvent('keydown', { key, isComposing, bubbles: true, cancelable: true });
+    input.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  press('Escape', true);
+  expect(input.isConnected).toBe(true);
+  expect(press('Enter', true)).toBe(true);
+  expect(press('Enter', false)).toBe(false);
+  press('Escape', false);
+  expect(input.isConnected).toBe(false);
 });

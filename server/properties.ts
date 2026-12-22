@@ -65,7 +65,7 @@
  *    else inferred) a numeric string becomes a number (`number`), `true`/`false`
  *    a boolean (`checkbox`), a string a one-item list (`list`/`aliases`), and a
  *    date/datetime is written unquoted (`due: 2024-05-01`) when YAML reads it
- *    back as that same value.
+ *    back as that same value (with a UTC offset: as that same moment).
  *  - key order of untouched keys never changes; renaming is remove + add.
  * Nothing to change: no write, no commit, no audit row. A write: the index row
  * follows (Folio's keys, title, tags, frontmatter jsonb), the debounced
@@ -77,6 +77,7 @@ import { VERIFICATION_KEYS, WIKI_PROPERTIES_MARKER, wikiPropertiesFor } from '..
 import fs from 'node:fs/promises';
 import type { PageKind, PagePropertiesResponse, PropertyType, UpdatePagePropertiesBody, User } from '../shared/contracts.js';
 import { recordAudit } from './audit.js';
+import { isBlogSpace } from './blogPublishing.js';
 import { query, queryOne } from './db/pool.js';
 import { badRequest, HttpError } from './errors.js';
 import {
@@ -139,6 +140,34 @@ export function toClientValue(value: unknown): unknown {
     return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, toClientValue(v)]));
   }
   return value;
+}
+
+/** What the publication date of a blog document needs (blogPublishing.ts): the time and the UTC offset. */
+function offsetDatesOf(entry: Pick<PageIndexEntry, 'space' | 'kind'>): string[] {
+  return entry.kind === 'doc' && isBlogSpace(entry.space) ? ['date'] : [];
+}
+
+const OFFSET_LINE_RE = /^(\d{4}-\d{2}-\d{2})[Tt ]+(\d{2}:\d{2}:\d{2}(?:\.\d+)?) *(Z|[+-]\d{2}:\d{2})\s*(?:#.*)?$/;
+
+/**
+ * toClientValue of a document's front matter, with the top-level timestamps the file writes with a UTC offset kept as
+ * written: YAML parsing drops the offset, and an edit could not put it back. Midnight in UTC stays a plain day (older
+ * writers stored days that way), except for the keys of `offsetDates`.
+ */
+function clientFrontmatter(block: { text: string; data: Record<string, unknown> }, offsetDates: readonly string[]): Record<string, unknown> {
+  const out = toClientValue(block.data) as Record<string, unknown>;
+  for (const line of block.text.split(/\r?\n/)) {
+    const entry = /^(?:"([^"]+)"|'([^']+)'|([^\s"'#:][^:]*?))\s*:\s+(\S.*)$/.exec(line);
+    const key = entry?.[1] ?? entry?.[2] ?? entry?.[3];
+    const written = entry && OFFSET_LINE_RE.exec(entry[4]);
+    if (!key || !written || !hasOwn(block.data, key)) continue;
+    const [, day, time, offset] = written;
+    const parsed = block.data[key];
+    if (!(parsed instanceof Date) || parsed.getTime() !== Date.parse(`${day}T${time}${offset}`)) continue;
+    if (offset === 'Z' && /^00:00:00(?:\.0+)?$/.test(time) && !offsetDates.includes(key)) continue;
+    out[key] = `${day}T${time}${offset}`;
+  }
+  return out;
 }
 
 function canonical(value: unknown): string {
@@ -240,7 +269,7 @@ function dateLines(key: string, value: unknown, type: PropertyType): string[] | 
   const line = `${keyLine} ${value}`;
   try {
     const parsed = parsedEntry(key, [line]);
-    if (parsed instanceof Date ? dateText(parsed) === value : parsed === value) return [line];
+    if (parsed instanceof Date ? dateText(parsed) === value || (OFFSET_LINE_RE.test(value) && parsed.getTime() === Date.parse(value)) : parsed === value) return [line];
   } catch {
     /* js-yaml's rendering below */
   }
@@ -379,10 +408,12 @@ async function responseFor(entry: PageIndexEntry, source: PropertiesSource, role
     const properties = toClientValue(own) as Record<string, unknown>;
     return { properties, types: effectiveTypes(declared, properties), foreign: [], readOnly, canEdit: roleCanEdit && block.parseable, etag: ownEtag(properties), folioKeys: [] };
   }
-  const properties = toClientValue(block.data) as Record<string, unknown>;
+  const offsetDates = offsetDatesOf(entry);
+  const properties = clientFrontmatter(block, offsetDates);
   const etag = frontmatterEtag(block.text);
   return {
     properties,
+    ...(offsetDates.length ? { offsetDates } : {}),
     types: effectiveTypes(declared, properties),
     foreign: foreignFolioKeys(block.data, entry.id, { plainStatus: statusIsPlain(entry) }),
     readOnly,
@@ -419,12 +450,13 @@ export async function indexablePropertiesOf(entry: PageIndexEntry): Promise<Reco
 /**
  * The key edits that turn the block `current` (as parsed) into `sent` under
  * the write rules of the module comment. Only keys that actually change.
+ * `shown`: the values the client was given (clientFrontmatter), when they are not simply toClientValue(current).
  */
 export function planPropertyEdits(
   current: Record<string, unknown>,
   sent: Record<string, unknown>,
   declared: Record<string, PropertyType>,
-  options: { folioKeys?: boolean; plainStatus?: boolean } = {},
+  options: { folioKeys?: boolean; plainStatus?: boolean; shown?: Record<string, unknown> } = {},
 ): Map<string, FrontmatterKeyEdit> {
   // A table's / form's / sidecar's properties have no Folio keys of their own: `id`, `order`, … are plain keys there.
   const folioKeys = options.folioKeys !== false;
@@ -435,7 +467,8 @@ export function planPropertyEdits(
   if (folioKeys) checkWikiMarkerEcho(current, sent);
   const present = (key: string) => hasOwn(current, key);
   // Metadata serializes YAML dates as ISO instants, while the properties panel displays date-only values at midnight.
-  const changed = (key: string, value: unknown) => !present(key) || !(same(client[key], value) || same(current[key], value));
+  const shown = options.shown ?? client;
+  const changed = (key: string, value: unknown) => !present(key) || !(same(shown[key], value) || same(client[key], value) || same(current[key], value));
   const sentHas = (key: string) => hasOwn(sent, key) && sent[key] !== undefined;
   const edits = new Map<string, FrontmatterKeyEdit>();
   const remove = (key: string) => {
@@ -583,7 +616,9 @@ export async function updatePageProperties(pageId: string, body: UpdatePagePrope
     }
     const edits = body.properties === undefined
       ? new Map<string, FrontmatterKeyEdit>()
-      : planPropertyEdits(block.data, body.properties, (await readDeclaredTypes(current.space)).types, { plainStatus: statusIsPlain(current) });
+      : planPropertyEdits(block.data, body.properties, (await readDeclaredTypes(current.space)).types, {
+        plainStatus: statusIsPlain(current), shown: clientFrontmatter(block, offsetDatesOf(current)),
+      });
     if (body.wikiPropertiesEnabled !== undefined) setWikiMode(block.data, body.wikiPropertiesEnabled, edits);
     keys = [...edits.keys()];
     if (edits.size === 0) return null;

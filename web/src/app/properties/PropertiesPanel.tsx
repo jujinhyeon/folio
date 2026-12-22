@@ -298,6 +298,7 @@ export function PropertiesBody({ pageId, space, canEdit, canManageTypes, open, l
                 canEdit={editable}
                 draft={draft?.key === key && !(key in state.properties) && key !== removedKey}
                 folioStatus={folioStatus}
+                needsOffset={data.offsetDates?.includes(key)}
                 removedRemotely={key === removedKey}
                 onCommit={(k, v) => void handleCommit(k, v)}
                 onRemove={handleRemove}

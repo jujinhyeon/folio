@@ -284,6 +284,29 @@ export async function replaceSavedDocument(accountId: string, previous: SavedDoc
   return result.updated;
 }
 
+function fileBody(text: string): string {
+  const normalized = text.replace(/\r\n?/g, '\n');
+  return normalized.endsWith('\n') ? normalized : normalized + '\n';
+}
+
+/** Line endings and the final newline are not content: the server and the editor both normalize them. */
+export function sameBody(a: string, b: string): boolean {
+  return fileBody(a) === fileBody(b);
+}
+
+/** The server accepted `previous.draft`: it is now the base of any draft written since, not a competing change. */
+export async function markDraftUploaded(accountId: string, previous: SavedDocument): Promise<void> {
+  await withAccount('readwrite', (owner, _, docs) => {
+    if (owner !== accountId) return;
+    const read = docs.get(previous.id);
+    read.onsuccess = () => {
+      const current: SavedDocument | undefined = read.result;
+      if (current?.draft === undefined || current.conflict || current.revision !== previous.revision) return;
+      docs.put({ ...current, markdown: previous.draft! });
+    };
+  });
+}
+
 export async function writeOfflineDraft(doc: SavedDocument, markdown: string): Promise<boolean> {
   if (!doc.editable || !doc.revision || !doc.version || doc.conflict) return false;
   await pruneExpiredOfflineDocuments();
@@ -291,6 +314,8 @@ export async function writeOfflineDraft(doc: SavedDocument, markdown: string): P
   if (!account) return false;
   if (new Blob([JSON.stringify({ markdown, baseRevision: doc.revision })]).size > 10 * 1024 * 1024) return false;
   const current = await savedForAccount(account, doc.id);
-  if (!current || current.version !== doc.version || !current.editable || current.conflict) return false;
+  if (!current?.editable || !current.revision || current.conflict) return false;
+  // A sync during editing changes the version. Refuse only if the text the editor opened with changed too.
+  if (current.version !== doc.version && !sameBody(current.draft ?? current.markdown, doc.draft ?? doc.markdown)) return false;
   return replaceSavedDocument(account, current, { ...current, draft: markdown, conflict: false });
 }

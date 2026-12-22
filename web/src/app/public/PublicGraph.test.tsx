@@ -4,8 +4,8 @@
  * brings that group forward. The canvas needs a real 2D context; what the host hands it is under test.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import i18next from 'i18next';
 import type { GraphResponse, PublicSiteInfo } from '@shared/contracts';
@@ -71,6 +71,17 @@ describe('PublicGraph legend', () => {
     render(<QueryClientProvider client={client}><MemoryRouter><PublicGraph site={{ ...SITE, postSlugs: {} }} /></MemoryRouter></QueryClientProvider>);
     await waitFor(() => expect(screen.getByTestId('graph-canvas').textContent).toContain('guides'));
     expect(getPublicGraph).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a blog graph on screen while a return to the tab rechecks it', async () => {
+    render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><PublicGraph site={{ ...SITE, postSlugs: {} }} /></MemoryRouter></QueryClientProvider>);
+    const canvas = await screen.findByTestId('graph-canvas');
+    getPublicGraph.mockReturnValueOnce(new Promise(() => {}));
+    act(() => { focusManager.setFocused(false); focusManager.setFocused(true); });
+    await waitFor(() => expect(getPublicGraph).toHaveBeenCalledTimes(2));
+    await act(() => new Promise((resolve) => { setTimeout(resolve, 20); }));
+    focusManager.setFocused(undefined);
+    expect(canvas.isConnected).toBe(true);
   });
 
   it('shows one group at a time with its folder page and its colour, brings a group forward under the pointer, and shows everything again', async () => {

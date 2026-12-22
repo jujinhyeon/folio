@@ -1,5 +1,5 @@
 import { followPageLink, followWikilink, openPageLinkInNewTab } from './followPageLink';
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -12,6 +12,8 @@ import { ReadingDocument } from './readingDocument';
 import { ReadingSelection } from './ReadingSelection';
 import { ReadingHtmlRegion } from './ReadingHtmlRegion';
 import { copyCodeBlock } from './codeBlocks';
+import { embedFootnotePrefix } from './footnotes';
+import { PageMarkdown } from './syncedParagraph';
 import { WikilinkOffer, type CreateWikilinkPage } from './WikilinkOffer';
 import {
   cachedPageLinks,
@@ -275,7 +277,10 @@ export function Markdown({ markdown, live = false, space, pagePath, pageId, shar
     setPinnedTables(ownPageId ? readPinnedTables(ownPageId) : new Set());
   }, [ownPageId]);
 
-  const renderer = useMemo(() => new ReadingDocument(live, isEmbedded ? pageId : undefined), [live, isEmbedded, space, pageId, pagePath]);
+  // The page may show one note more than once.
+  const instance = useId();
+  const footnotePrefix = isEmbedded ? embedFootnotePrefix(instance) : '';
+  const renderer = useMemo(() => new ReadingDocument(live, isEmbedded ? pageId : undefined, footnotePrefix), [live, isEmbedded, space, pageId, pagePath, footnotePrefix]);
   const shareAsGuest = Boolean(shareToken && new URLSearchParams(location.search).get('as') === 'guest');
   const renderOptions = useMemo<RenderOptions>(() => ({
     space, pagePath, shareToken, shareAsGuest, pageId: shareLinksPageId ?? pageId,
@@ -469,6 +474,7 @@ export function Markdown({ markdown, live = false, space, pagePath, pageId, shar
 
   return (
     <div className="folio-markdown" ref={containerRef} onClick={handleClick} onContextMenu={handleNewTabPress} onAuxClick={handleNewTabPress}>
+      <PageMarkdown value={isEmbedded ? null : markdown}>
       <ReadingSelection enabled={live} root={containerRef} key={pageId ?? pagePath}>
         {rendered.map(segment =>
           segment.type === 'mermaid' ? (
@@ -513,6 +519,7 @@ export function Markdown({ markdown, live = false, space, pagePath, pageId, shar
           ),
         )}
       </ReadingSelection>
+      </PageMarkdown>
       {ownPageId && !publicSite && !shareToken && <Backlinks pageId={ownPageId} />}
       {missingName !== null && (
         <WikilinkOffer name={missingName} pagePath={pagePath} createPage={canCreate ? onCreatePage : undefined}

@@ -24,9 +24,14 @@ export async function markdownAssetHashes(markdown: string, properties: unknown[
 }
 
 /** Link columns can store a bare URL or a Markdown link. Other column values are data. */
-export function tableAssetHashes(table: TableDoc): Promise<Set<string>> {
+export function tableAssetSource(table: TableDoc): { markdown: string; urls: unknown[] } {
   const columns = table.columns.filter((c) => c.type === 'link');
   const urls = table.rows.flatMap((r) => columns.map((c) => r.values[c.id]));
   const cells = urls.filter((v): v is string => typeof v === 'string').join('\n');
-  return markdownAssetHashes([table.head, cells, table.tail].join('\n\n'), urls);
+  return { markdown: [table.head, cells, table.tail].join('\n\n'), urls };
+}
+
+export function tableAssetHashes(table: TableDoc): Promise<Set<string>> {
+  const { markdown, urls } = tableAssetSource(table);
+  return markdownAssetHashes(markdown, urls);
 }

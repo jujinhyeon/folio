@@ -29,6 +29,7 @@ import * as storage from './storage.js';
 import { spaceNavigation } from './spaceNavigation.js';
 import { resolveTextLanguage } from './serverText.js';
 import type { PageIndexEntry } from './storage.js';
+import { saveSubmittedBody, saveSubmittedCells } from './assetRoute.js';
 import * as collab from './collab.js';
 import * as commentStore from './comments.js';
 import { COMMENT_BODY_MAX, COMMENT_QUOTE_MAX, type CommentThread } from '../shared/comments.js';
@@ -1017,7 +1018,7 @@ export function buildFolioMcpServer(actor: McpActor, options: { origin?: string;
         // for the first line. If the body opens with its own H1 that heading stays and is the
         // page's title — see storage.ensureLeadingTitle for why we do not rewrite it.
         const { icon, cover, body } = storage.splitLeadingFrontmatter(markdown);
-        result = await collab.editDocBody(meta.id, storage.ensureLeadingTitle(body, title), icon, cover);
+        result = await saveSubmittedBody(actor.user, meta.id, storage.ensureLeadingTitle(body, title), icon, cover);
       }
       gitSync.noteActivity(space);
       recordAudit(actor.user.id, 'page.created', meta.id, { source: 'mcp', tool: 'create_page' });
@@ -1164,7 +1165,7 @@ export function buildFolioMcpServer(actor: McpActor, options: { origin?: string;
       let result = meta;
       if (markdown !== undefined) {
         const { icon, cover, body } = storage.splitLeadingFrontmatter(markdown);
-        result = await collab.editDocBody(meta.id, storage.ensureLeadingTitle(body, title), icon, cover);
+        result = await saveSubmittedBody(actor.user, meta.id, storage.ensureLeadingTitle(body, title), icon, cover);
       }
       if (description) await setTemplateDescription(meta.id, description, actor.user);
       await recordPageChange(actor.user.id, 'page.create', meta.id, space, undefined, snapshotPageChange(await storage.requireEntry(meta.id)));
@@ -1255,7 +1256,7 @@ export function buildFolioMcpServer(actor: McpActor, options: { origin?: string;
       gitSync.recordEditor(entry.space, { name: actor.user.name, email: actor.user.email });
       let result;
       try {
-        result = await collab.editDocBody(id, markdown, undefined, undefined, baseRevision);
+        result = await saveSubmittedBody(actor.user, id, markdown, undefined, undefined, baseRevision);
       } catch (err) {
         if (err instanceof collab.RevisionConflictError) return errorResult(`revision_conflict: ${err.message} (current revision: ${err.currentRevision})`);
         throw err;
@@ -1651,7 +1652,7 @@ export function buildFolioMcpServer(actor: McpActor, options: { origin?: string;
       const { entry, error } = await checkTableRole(actor, id, 'editor');
       if (error || !entry) return errorResult(error ?? 'page not found');
       gitSync.recordEditor(entry.space, { name: actor.user.name, email: actor.user.email });
-      const result = await tableService.insertRows(id, rows);
+      const result = await saveSubmittedCells(actor.user, id, rows, () => tableService.insertRows(id, rows));
       gitSync.noteActivity(entry.space);
       recordAudit(actor.user.id, 'table.rows_inserted', id, { source: 'mcp', tool: 'folio_table_insert', count: result.rows.length });
       return structuredResult(result);
@@ -1682,13 +1683,13 @@ export function buildFolioMcpServer(actor: McpActor, options: { origin?: string;
 
       gitSync.recordEditor(entry.space, { name: actor.user.name, email: actor.user.email });
       if (rowId) {
-        const row = await tableService.updateRowCells(id, rowId, values);
+        const row = await saveSubmittedCells(actor.user, id, values, () => tableService.updateRowCells(id, rowId, values));
         gitSync.noteActivity(entry.space);
         recordAudit(actor.user.id, 'table.row_updated', id, { source: 'mcp', tool: 'folio_table_update', rowId });
         return structuredResult(row);
       }
       const matched = await tableService.queryRows(id, { filter, limit, ctx: { currentUser: actor.user.username ?? undefined } });
-      const result = await tableService.bulkRows(id, matched.rows.map((r) => r.id), values);
+      const result = await saveSubmittedCells(actor.user, id, values, () => tableService.bulkRows(id, matched.rows.map((r) => r.id), values));
       gitSync.noteActivity(entry.space);
       recordAudit(actor.user.id, 'table.rows_updated', id, { source: 'mcp', tool: 'folio_table_update', count: result.affected });
       return structuredResult(result);

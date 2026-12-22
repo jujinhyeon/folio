@@ -3,7 +3,8 @@ import * as store from './savedDocuments';
 import { attachmentPaths } from './readerAttachments';
 import { collectFiles, refreshCopy, scheduleCopySync, syncSavedCopies } from './readerSync';
 
-vi.mock('./savedDocuments', () => ({
+vi.mock('./savedDocuments', async (actual) => ({
+  ...await actual<typeof store>(), markDraftUploaded: vi.fn(), markOfflineDocumentVerified: vi.fn(),
   clearOfflineReaderAccount: vi.fn(), removeOfflineDocument: vi.fn(), replaceSavedDocument: vi.fn(),
   savedForAccount: vi.fn(), offlineOwner: vi.fn(), listOfflineDocumentIds: vi.fn(), pruneExpiredOfflineDocuments: vi.fn(),
 }));
@@ -45,7 +46,7 @@ it('retains a conflicting draft alongside the current server copy', async () => 
 });
 
 it.each([200, 403])('rechecks read access after a rejected edit with read status %i', async (status) => {
-  network.mockResolvedValueOnce(new Response(null, { status: 403 })).mockResolvedValueOnce(Response.json(server, { headers, status }));
+  network.mockResolvedValueOnce(new Response(null, { status: 403, headers })).mockResolvedValueOnce(Response.json(server, { headers, status }));
   await refreshCopy(account, doc.id, 'editor');
   expect(network).toHaveBeenCalledTimes(2);
   expect(store.replaceSavedDocument).toHaveBeenLastCalledWith(account, doc,
@@ -146,7 +147,7 @@ it('resolves Markdown attachment links and ignores code, page links and other sp
 it('keeps a saved file during an outage but drops a denied attachment', async () => {
   const old = { name: 'file', path: '/files/team/file', data: new Blob(['sample']) };
   network.mockResolvedValueOnce(new Response(null, { status: 503 }))
-    .mockResolvedValueOnce(new Response(null, { status: 403 }));
+    .mockResolvedValueOnce(new Response(null, { status: 403, headers }));
   const read = () => collectFiles(account, '[link](/files/team/file)', undefined, { ...server, path: 'index.md' }, [old]);
   expect(await read()).toEqual({ files: [old], incomplete: true });
   expect(await read()).toEqual({ files: [], incomplete: true });

@@ -6,9 +6,10 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
 import i18next from 'i18next';
 import type { PublicSiteInfo } from '@shared/contracts';
+import { api } from '../api';
 
 vi.mock('../../markdown', () => ({
   Markdown: ({ markdown }: { markdown: string }) => <div data-testid="markdown-body">{markdown}</div>,
@@ -22,6 +23,8 @@ beforeAll(async () => {
 
 afterEach(() => {
   cleanup();
+  focusManager.setFocused(undefined);
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -195,12 +198,111 @@ describe('PublicHostRoutes', () => {
   });
 });
 
+describe('a blog site', () => {
+  const BLOG: PublicSiteInfo = { ...SITE, theme: 'dark', postSlugs: { p2: 'two', p3: 'three' } };
+  const body = () => screen.queryByTestId('markdown-body')?.textContent;
+
+  /** Answers of `answer` wait for release(), like a network round trip. */
+  function holdable(answer: ReturnType<typeof stubFetch>) {
+    let gate: Promise<void> | undefined;
+    let release = () => {};
+    const held = vi.fn(async (input: unknown) => {
+      await gate;
+      return answer(input);
+    });
+    vi.stubGlobal('fetch', held);
+    return {
+      calls: () => held.mock.calls.length,
+      hold: () => { gate = new Promise((resolve) => { release = resolve; }); },
+      release: () => act(async () => { gate = undefined; release(); }),
+    };
+  }
+
+  it('keeps the site view and its pinned theme while the next post loads', async () => {
+    const net = holdable(stubFetch(BLOG));
+    renderAt('/', <PublicHostRoutes slug="docs" />);
+    await waitFor(() => expect(body()).toBe('body of p1'));
+    const searchButton = screen.getByRole('button', { name: 'Search this site' });
+    for (const [path, text] of [['/posts/two', 'body of p2'], ['/posts/three', 'body of p3']]) {
+      net.hold();
+      act(() => navigateTo(path));
+      expect(document.documentElement.dataset.theme).toBe('dark');
+      expect(searchButton.isConnected).toBe(true);
+      await net.release();
+      await waitFor(() => expect(body()).toBe(text));
+    }
+    expect(searchButton.isConnected).toBe(true);
+  });
+
+  it('says that a post is missing only after the server was asked again', async () => {
+    const net = holdable(stubFetch(BLOG));
+    renderAt('/', <PublicHostRoutes slug="docs" />);
+    await waitFor(() => expect(body()).toBe('body of p1'));
+    net.hold();
+    act(() => navigateTo('/posts/unknown'));
+    expect(screen.getByRole('main').textContent).toBe('Loading…');
+    await net.release();
+    expect(await screen.findByText(/page.*moved/i)).toBeTruthy();
+  });
+
+  it('keeps the post on screen while a return to the tab rechecks it, and drops it once it is withdrawn', async () => {
+    const answers = stubFetch(BLOG);
+    const net = holdable(answers);
+    renderAt('/posts/two', <PublicHostRoutes slug="docs" />);
+    await waitFor(() => expect(body()).toBe('body of p2'));
+    const article = screen.getByTestId('markdown-body');
+    const comeBack = async () => {
+      const before = net.calls();
+      act(() => { focusManager.setFocused(false); focusManager.setFocused(true); });
+      await waitFor(() => expect(net.calls()).toBeGreaterThan(before));
+      await act(() => new Promise((resolve) => { setTimeout(resolve, 20); }));
+    };
+
+    net.hold();
+    await comeBack();
+    expect(article.isConnected).toBe(true);
+    await net.release();
+
+    answers.mockRejectedValue(new TypeError('Network unavailable'));
+    await comeBack();
+    expect(article.isConnected).toBe(true);
+
+    answers.mockImplementation((input) => Promise.resolve(String(input) === '/api/public/site'
+      ? { ok: true, status: 200, statusText: '', json: () => Promise.resolve({ ...BLOG, postSlugs: { p3: 'three' } }) }
+      : { ok: false, status: 404, statusText: '', json: () => Promise.resolve({ error: 'not found' }) }));
+    await comeBack();
+    expect(await screen.findByText(/page.*moved/i)).toBeTruthy();
+    expect(article.isConnected).toBe(false);
+  });
+});
+
 describe('PublicPathRoutes', () => {
   it('serves /public/<slug>/p/<id> from the anonymous route of that slug', async () => {
     const fetchMock = stubFetch();
     renderAt('/public/docs/p/p2', <PublicPathRoutes />);
     await waitFor(() => expect(screen.getByTestId('markdown-body').textContent).toBe('body of p2'));
     expect(fetchMock).toHaveBeenCalledWith('/api/public/spaces/docs', expect.anything());
+  });
+
+  it('opens a base page on its own first view after a view was picked in another base', async () => {
+    stubFetch();
+    vi.spyOn(api, 'getPublicPage').mockImplementation(async (_space, id) => ({
+      spaceName: 'Docs', page: { id, space: 'docs', path: `${id}.base`, kind: 'base', title: id, order: 0, status: 'published', updatedAt: '' },
+    }));
+    const run = vi.spyOn(api, 'publicBasePage').mockImplementation(async (_space, _id, { view = 'All' }) => ({
+      views: [{ name: 'All', type: 'table', supported: true }, { name: 'Done', type: 'table', supported: true }], view, layout: 'table', columns: [], rows: [], total: 0, offset: 0, limit: 50, truncated: false, warnings: [],
+    }));
+    renderAt('/public/docs/p/first', <PublicPathRoutes />);
+    await screen.findByRole('button', { name: 'Done' });
+    act(() => navigateTo('/public/docs/p/second'));
+    await waitFor(() => expect(run).toHaveBeenLastCalledWith('docs', 'second', expect.objectContaining({ view: undefined })));
+    fireEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(run).toHaveBeenLastCalledWith('docs', 'second', expect.objectContaining({ view: 'Done' })));
+
+    run.mockClear();
+    act(() => navigateTo('/public/docs/p/first')); // still cached
+    await waitFor(() => expect(run).toHaveBeenCalled());
+    expect(run.mock.calls.map(([, id, { view }]) => [id, view])).toEqual([['first', undefined]]);
   });
 
   it('answers a bare /public with the "not public" page, not a blank screen', async () => {

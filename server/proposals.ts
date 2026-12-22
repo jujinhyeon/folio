@@ -18,9 +18,11 @@
 import { createHash } from 'node:crypto';
 import type { User } from '../shared/contracts.js';
 import type { PageProposalDetail, PageProposalSummary, ProposalKind, ProposalStatus, AgentWriteMode } from '../shared/proposals.js';
+import { saveSubmittedBody } from './assetRoute.js';
 import { recordAudit } from './audit.js';
 import { isAgentPath } from './agentPath.js';
 import * as session from './auth/session.js';
+import { findUserById } from './auth/store.js';
 import * as collab from './collab.js';
 import { query, queryOne } from './db/pool.js';
 import { badRequest, conflict, forbidden, HttpError, notFound } from './errors.js';
@@ -375,12 +377,17 @@ export async function decideProposal(reviewer: User, id: string, decision: Decis
   return getProposal(reviewer, id);
 }
 
-/** Writes the accepted text through the path every direct write takes. Returns the id of a page that was created. */
+/**
+ * Writes the accepted text through the path every direct write takes. Returns the id of a page that was created.
+ * The text is the author's: it may add only attachments the author can read, whatever the reviewer can read.
+ */
 async function applyAccepted(reviewer: User, row: ProposalRow): Promise<string | null> {
   const space = row.space_slug;
+  const author = await findUserById(row.author_id);
+  if (!author) throw conflict('the author of this proposal no longer exists; reject this proposal');
   gitSync.recordEditor(space, { name: reviewer.name, email: reviewer.email });
   if (row.page_id) {
-    await collab.editDocBody(row.page_id, row.markdown);
+    await saveSubmittedBody(author, row.page_id, row.markdown);
     gitSync.noteActivity(space);
     recordAudit(reviewer.id, 'page.updated', row.page_id, { source: 'proposal', proposalId: row.id, authorId: row.author_id, tokenId: row.token_id });
     return null;
@@ -389,7 +396,7 @@ async function applyAccepted(reviewer: User, row: ProposalRow): Promise<string |
   const meta = await storage.createPage({ space, parentPath: row.parent_path, title, kind: 'doc' });
   if (row.markdown.trim()) {
     const { icon, cover, body } = storage.splitLeadingFrontmatter(row.markdown);
-    await collab.editDocBody(meta.id, storage.ensureLeadingTitle(body, title), icon, cover);
+    await saveSubmittedBody(author, meta.id, storage.ensureLeadingTitle(body, title), icon, cover);
   }
   gitSync.noteActivity(space);
   recordAudit(reviewer.id, 'page.created', meta.id, { source: 'proposal', proposalId: row.id, authorId: row.author_id, tokenId: row.token_id });

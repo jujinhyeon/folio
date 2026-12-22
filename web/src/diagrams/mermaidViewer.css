@@ -1,0 +1,106 @@
+/* A Mermaid diagram over the whole window (mermaidViewer.ts). It lives in <body>, so its colors are its own. */
+.folio-mermaid-viewer {
+  --viewer-bg: #ffffff;
+  --viewer-fg: #1c1917;
+  --viewer-border: #d6d3d1;
+  --viewer-hover: #f5f5f4;
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: var(--viewer-bg);
+  color: var(--viewer-fg);
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme='light']) .folio-mermaid-viewer {
+    --viewer-bg: #0a0a0a;
+    --viewer-fg: #e7e5e4;
+    --viewer-border: #44403c;
+    --viewer-hover: #292524;
+  }
+}
+html[data-theme='dark'] .folio-mermaid-viewer {
+  --viewer-bg: #0a0a0a;
+  --viewer-fg: #e7e5e4;
+  --viewer-border: #44403c;
+  --viewer-hover: #292524;
+}
+
+.folio-mermaid-viewer__canvas {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  outline: none;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.folio-mermaid-viewer__canvas:active {
+  cursor: grabbing;
+}
+.folio-mermaid-viewer__stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+.folio-mermaid-viewer__stage > svg {
+  display: block;
+}
+
+.folio-mermaid-viewer__bar {
+  position: absolute;
+  top: max(0.75rem, env(safe-area-inset-top));
+  right: max(0.75rem, env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+  padding: 0.25rem;
+  border: 1px solid var(--viewer-border);
+  border-radius: 8px;
+  background: var(--viewer-bg);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 16%);
+  font-size: 0.75rem;
+}
+.folio-mermaid-viewer__bar output {
+  min-width: 3rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.folio-mermaid-viewer__bar button {
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.folio-mermaid-viewer__bar button:hover {
+  background: var(--viewer-hover);
+}
+.folio-mermaid-viewer__bar button:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 1px;
+}
+.folio-mermaid-viewer__bar svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@media (pointer: coarse) {
+  .folio-mermaid-viewer__bar button {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}

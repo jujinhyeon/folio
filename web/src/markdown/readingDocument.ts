@@ -2,10 +2,13 @@ import { splitMermaidFences, type MarkdownSegment } from '@shared/markdownFences
 import { mdxToMarkdown } from '@shared/mdxMarkdown';
 import { splitFormDirectives, type MarkdownSegmentWithFormEmbed } from './formSplit';
 import { stripFrontmatter } from './frontmatter';
+import { footnoteUses, type FootnoteUses } from '@shared/footnotes';
+import type { FootnoteReference, Root } from 'mdast';
+import { footnoteSection, footnoteSignature, numberFootnotes, type FootnoteNumbers } from './footnotes';
 import { createSlugDeduper, extractHeadings, parseHeadings, type HeadingInfo } from './headings';
 import { createHeadingIdCursor, type HeadingIdCursor } from './headingIds';
 import { splitPagetreeDirectives } from './pagetreeSplit';
-import { renderMarkdownToHtml, type RenderOptions } from './pipeline';
+import { parseReadingMarkdown, renderMarkdownToHtml, type RenderOptions } from './pipeline';
 import { ReadingSliceCache, splitPlainReadingSection } from './readingSlices';
 import { createReadingRegionSplitter, createRenderRegionSplitter } from './renderRegions';
 
@@ -22,11 +25,52 @@ interface CachedHtml {
   count: Counters;
   followedByText: boolean;
   slugs: (string | undefined)[];
+  /** What the page's footnotes put into this region (footnoteSignature), and the notes written in it by number. */
+  footnotes?: string;
+  notes: Map<number, string>;
+}
+interface ParsedFootnotes {
+  options: RenderOptions;
+  /** The page's note ids this text was parsed with. */
+  known: string;
+  tree: Root;
+  uses: FootnoteUses<FootnoteReference>;
 }
 interface Region {
   segment: Segment;
   key: number;
   cached?: CachedHtml;
+  /** Ids of the notes written in this region. */
+  defined?: string[];
+  parsed?: ParsedFootnotes;
+}
+
+const NOTES_KEY = -1;
+const NO_USES: FootnoteUses<FootnoteReference> = { marks: [], notes: [] };
+
+function parseFootnotes(region: Region, source: string, options: RenderOptions, ids: readonly string[]): ParsedFootnotes {
+  const known = JSON.stringify(ids);
+  if (region.parsed?.options === options && region.parsed.known === known) return region.parsed;
+  const tree = parseReadingMarkdown(source, ids);
+  return region.parsed = { options, known, tree, uses: footnoteUses(tree) };
+}
+
+/** The numbers of the page's footnotes across its regions; undefined for a page without notes. */
+function readFootnotes(regions: readonly Region[], options: RenderOptions): FootnoteNumbers | undefined {
+  const ids = new Set<string>();
+  for (const region of regions) {
+    if (region.segment.type !== 'text' || !region.segment.value.includes('[^') || !region.segment.value.includes(']:')) continue;
+    if (!region.defined) {
+      const parsed = parseFootnotes(region, region.segment.value, options, []);
+      region.defined = [...new Set(parsed.uses.notes.map(note => note.id))];
+      parsed.known = JSON.stringify(region.defined);
+    }
+    for (const id of region.defined) ids.add(id);
+  }
+  if (!ids.size) return undefined;
+  const known = [...ids];
+  return numberFootnotes(regions.map(region => region.segment.type === 'text' && region.segment.value.includes('[^')
+    ? parseFootnotes(region, region.segment.value, options, known).uses : NO_USES));
 }
 
 function hasDirective(source: string): boolean {
@@ -47,10 +91,12 @@ function headingsMatch(cursor: HeadingIdCursor, slugs: CachedHtml['slugs']) {
   return slugs.every((slug, i) => slug === cursor.headings[cursor.index + i]?.slug);
 }
 
-function renderRegion(region: Region, options: RenderOptions, headings: HeadingIdCursor, counters: Counters, followedByText: boolean, slices?: ReadingSliceCache): ReadingRegion {
+function renderRegion(region: Region, options: RenderOptions, headings: HeadingIdCursor, counters: Counters, followedByText: boolean, slices?: ReadingSliceCache, numbers?: FootnoteNumbers, idPrefix = ''): ReadingRegion {
   const { segment, key, cached } = region;
   if (segment.type !== 'text') return { ...segment, key };
-  if (cached && cached.options === options && cached.followedByText === followedByText && headingsMatch(headings, cached.slugs) &&
+  const parsed = numbers && segment.value.includes('[^') ? region.parsed : undefined;
+  const footnotes = numbers && parsed && footnoteSignature(parsed.uses, numbers);
+  if (cached && cached.options === options && cached.footnotes === footnotes && cached.followedByText === followedByText && headingsMatch(headings, cached.slugs) &&
     (!cached.count.table || counters.table === cached.start.table) &&
     (!cached.count.note || counters.note === cached.start.note) &&
     (!cached.count.todo || counters.todo === cached.start.todo)) {
@@ -64,11 +110,13 @@ function renderRegion(region: Region, options: RenderOptions, headings: HeadingI
   const start = { ...counters };
   const tables = { index: start.table }, notes = { index: start.note }, todos = { index: start.todo };
   const section = slices && splitPlainReadingSection(segment.value);
+  const drawnNotes = new Map<number, string>();
   const value = (section && slices.render(section, headings, followedByText))
-    ?? renderMarkdownToHtml(segment.value, { ...options, followedByText }, headings, tables, notes, todos);
+    ?? renderMarkdownToHtml(segment.value, { ...options, followedByText }, headings, tables, notes, todos,
+      numbers && parsed && { tree: parsed.tree, numbers, idPrefix, notes: drawnNotes });
   const html = { type: 'html' as const, innerHtmlProp: { __html: value } };
   region.cached = {
-    html, start, options, followedByText,
+    html, start, options, followedByText, footnotes, notes: drawnNotes,
     count: { table: tables.index - start.table, note: notes.index - start.note, todo: todos.index - start.todo },
     slugs: Array.from({ length: headings.index - headingStart }, (_, i) => headings.headings[headingStart + i]?.slug),
   };
@@ -83,13 +131,15 @@ export class ReadingDocument {
   private nextKey = 0;
   private sliceOptions?: RenderOptions;
   private slices?: ReadingSliceCache;
+  private notes?: Html;
   private directives = new Map<string, Segment[]>();
   private headingSources = new Map<string, HeadingInfo[]>();
   private readonly splitHeadings = createReadingRegionSplitter();
   private readonly directiveSplitters: ReturnType<typeof createRenderRegionSplitter>[] = [];
   private readonly splitters: ReturnType<typeof createRenderRegionSplitter>[] = [];
 
-  constructor(private readonly live: boolean, private readonly embeddedPageId?: string) {}
+  /** `footnotePrefix` keeps the footnote ids of a note drawn inside another page apart from the ids of that page. */
+  constructor(private readonly live: boolean, private readonly embeddedPageId?: string, private readonly footnotePrefix = '') {}
 
   private reconcile(segments: Segment[]) {
     const previous = this.previous;
@@ -173,8 +223,15 @@ export class ReadingDocument {
       this.slices = new ReadingSliceCache(options);
       this.sliceOptions = options;
     }
-    return this.reconcile(parts).map((region, i) => renderRegion(
-      region, options, cursor, counters, parts[i + 1]?.type === 'text', this.slices,
+    const regions = this.reconcile(parts);
+    const numbers = readFootnotes(regions, options);
+    const drawn = regions.map((region, i) => renderRegion(
+      region, options, cursor, counters, parts[i + 1]?.type === 'text', this.slices, numbers, this.footnotePrefix,
     ));
+    if (!numbers?.order.length) return drawn;
+    const items = new Map(regions.flatMap(region => region.segment.type === 'text' ? [...region.cached!.notes] : []));
+    const list = footnoteSection(numbers.order.map((_, i) => items.get(i + 1)!), this.footnotePrefix);
+    if (this.notes?.innerHtmlProp.__html !== list) this.notes = { type: 'html', innerHtmlProp: { __html: list } };
+    return [...drawn, { ...this.notes, key: NOTES_KEY }];
   }
 }

@@ -1,6 +1,7 @@
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
+import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly';
 import { remarkUnderline } from '@shared/underline';
 import { phrasingToPlainText } from '@shared/inlineText';
 import { visit } from 'unist-util-visit';
@@ -66,7 +67,7 @@ export function parseHeadings(markdown: string, dedupe = createSlugDeduper()): P
   return headingsFromTree(parseMarkdownBody(markdown), dedupe);
 }
 
-const parser = unified().use(remarkParse).use(remarkGfm).use(remarkUnderline);
+const parser = unified().use(remarkParse).use(remarkGfm).use(remarkCjkFriendly).use(remarkUnderline);
 
 export function parseMarkdownBody(body: string): Root {
   return parser.parse(body) as Root;

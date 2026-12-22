@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
-import { BookOpen, Check, ClipboardList, Columns2, Download, ExternalLink, History, Lock, LockOpen, MoreHorizontal, RefreshCw, Share2, SpellCheck, Star, Timer } from 'lucide-react';
+import { AppWindow, BookOpen, Check, ClipboardList, Columns2, Download, ExternalLink, History, Lock, LockOpen, MoreHorizontal, RefreshCw, Share2, SpellCheck, Star, Timer } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AuthState } from '@shared/contracts';
@@ -17,6 +17,7 @@ import { pagePropertiesKey } from '../properties/usePageProperties';
 import { useApiErrorText } from '../errorText';
 import { Menu } from '../ui/Menu';
 import { useCompare } from '../compare/compareContext';
+import { useOpenInApp } from '../installed/OpenInApp';
 import { isStarred, useStars, useToggleStar } from '../stars';
 import { FILE_PAGE_ACCEPT, useReplaceFilePage } from '../files/useReplaceFilePage';
 import { unlockAudio } from '../timer/chime';
@@ -99,6 +100,8 @@ export function PageActionsMenu(props: PageActionsMenuProps) {
   // Here, not in its row: the row unmounts when the menu closes, and the
   // navigation to the new form happens after the request settles.
   const createForm = useCreateFormFromTable(pageId ?? '', props.space);
+  // Here for the same reason: the app answers after the menu has closed.
+  const app = useOpenInApp();
   return (
     <div ref={anchorRef} className="flex shrink-0 items-center">
       {pageId && offlineAccount && !pwaSwitchedOff() && <DraftReview key={JSON.stringify([offlineAccount, pageId])} account={offlineAccount} pageId={pageId} />}
@@ -110,7 +113,7 @@ export function PageActionsMenu(props: PageActionsMenuProps) {
       >
         {(close) => (
           <div className="min-w-[220px]">
-            <Rows {...props} offlineAccount={offlineAccount} onSaveOffline={() => setConfirming(true)} close={close} onReplaceFile={() => inputRef.current?.click()} onCreateForm={() => createForm.mutate()} creatingForm={createForm.isPending} />
+            <Rows {...props} app={app} offlineAccount={offlineAccount} onSaveOffline={() => setConfirming(true)} close={close} onReplaceFile={() => inputRef.current?.click()} onCreateForm={() => createForm.mutate()} creatingForm={createForm.isPending} />
           </div>
         )}
       </Menu>
@@ -143,7 +146,7 @@ function ReplaceFileInput({ space, pageId, inputRef }: { space: string; pageId: 
   );
 }
 
-function Rows({ space, pageId, pagePath, title, isTable, fileActions, isProse, canEdit, canSaveOffline, canStartTimer, onOpen, close, onReplaceFile, onCreateForm, creatingForm, offlineAccount, onSaveOffline }: PageActionsMenuProps & { offlineAccount?: string; onSaveOffline: () => void; close: () => void; onReplaceFile: () => void; onCreateForm: () => void; creatingForm: boolean }) {
+function Rows({ space, pageId, pagePath, title, isTable, fileActions, isProse, canEdit, canSaveOffline, canStartTimer, onOpen, close, onReplaceFile, onCreateForm, creatingForm, offlineAccount, onSaveOffline, app }: PageActionsMenuProps & { app: ReturnType<typeof useOpenInApp>; offlineAccount?: string; onSaveOffline: () => void; close: () => void; onReplaceFile: () => void; onCreateForm: () => void; creatingForm: boolean }) {
   const { t } = useTranslation('app');
   const open = (surface: HeaderSurface) => () => {
     close();
@@ -158,6 +161,7 @@ function Rows({ space, pageId, pagePath, title, isTable, fileActions, isProse, c
           <StarRow pageId={pageId} close={close} />
           {pagePath !== undefined && <Row className="md:hidden" icon={<History size={15} />} label={t('header.actions.history')} onSelect={open('history')} />}
           {!fileActions && <Row icon={<Download size={15} />} label={t('header.actions.export')} onSelect={open('export')} />}
+          {app.available && <Row icon={<AppWindow size={15} />} label={app.label} onSelect={() => { close(); app.open(); }} />}
           {offlineAccount && <OfflineRow account={offlineAccount} pageId={pageId} close={close} onSave={onSaveOffline} />}
           <AccessRow pageId={pageId} onSelect={open('access')} />
           {canEdit && (canSaveOffline || isProse) && <WikiPropertiesRow pageId={pageId} space={space} />}

@@ -3,7 +3,8 @@
  * `![[Note#Heading]]` and `![[Note#^block]]` show in the reading view.
  * `buildEmbed` returns the markdown of the whole page, of one heading section
  * or of one block, cut out of the page body BYTE FOR BYTE (the client renders it
- * through the same pipeline as the page that embeds it). Authorization is the
+ * through the same pipeline as the page that embeds it), followed by the notes
+ * of the footnote marks in it that stand elsewhere in the page. Authorization is the
  * route's job (server/routes.ts, publicSiteRoutes.ts); this only reads content.
  *
  * Fragments are resolved exactly the way the page index resolves them
@@ -20,6 +21,7 @@
  */
 import type { Blockquote, Heading, ListItem, Nodes, Paragraph, Root, Text } from 'mdast';
 import { EMBED_MAX_DEPTH, type EmbedPayload } from '../shared/contracts.js';
+import { dedentContinuation, withFootnotes } from '../shared/footnotes.js';
 import { createSlugDeduper, headingAnchorSource } from '../shared/headingSlug.js';
 import { matchBlockIdAtEnd } from '../shared/ofm/blockId.js';
 import { matchCalloutMarker } from '../shared/ofm/callout.js';
@@ -78,27 +80,6 @@ function cutRange(text: string, from: number, to: number): string {
     if (start > 0 && text[start - 1] === '\r') start--;
   }
   return text.slice(0, start) + text.slice(stop);
-}
-
-/**
- * Takes the continuation lines of a block that sat inside a quote or an indented
- * list back to the left edge: `quoteDepth` quote markers off, or up to
- * `indent` blanks (the column the block started at). A one-line block is
- * returned as it is.
- */
-function dedentContinuation(text: string, indent: number, quoteDepth: number): string {
-  if (!text.includes('\n')) return text;
-  const quoteRe = quoteDepth > 0 ? new RegExp(`^(?:[ \\t]*>[ \\t]?){1,${quoteDepth}}`) : null;
-  return text
-    .split('\n')
-    .map((line, i) => {
-      if (i === 0) return line;
-      if (quoteRe) return line.replace(quoteRe, '');
-      let k = 0;
-      while (k < indent && (line[k] === ' ' || line[k] === '\t')) k++;
-      return line.slice(k);
-    })
-    .join('\n');
 }
 
 /** The source of `node`, with `removal` (an absolute [from, to) range of the body) cut out. */
@@ -257,6 +238,6 @@ export async function buildEmbed(entry: PageIndexEntry, fragment: string | null)
     space: entry.space,
     path: entry.relPath,
     title: entry.title,
-    markdown: sliceEmbedFragment(body, fragment),
+    markdown: withFootnotes(sliceEmbedFragment(body, fragment), body),
   };
 }

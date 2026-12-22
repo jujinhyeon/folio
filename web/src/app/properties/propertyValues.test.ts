@@ -7,6 +7,7 @@ import {
   editableProperties,
   editorKindFor,
   normalizeTagInput,
+  storedDate,
   toDisplayProperties,
   toWireProperties,
 } from './propertyValues';
@@ -80,6 +81,25 @@ describe('small helpers', () => {
     expect(dateInputValue('2026-10-14T00:00:00.000Z')).toBe('2026-10-14');
     expect(dateInputValue('next friday')).toBe('');
     expect(datetimeInputValue('2026-10-14T09:30:00')).toBe('2026-10-14T09:30');
+  });
+
+  it('stores a date as typed, with the offset the value has or, where one is required, the browser has on that day', () => {
+    expect(storedDate('2026-10-15', '2026-10-14', false)).toBe('2026-10-15');
+    expect(storedDate('2026-10-15T09:30', '2026-10-14T09:30:00', false)).toBe('2026-10-15T09:30');
+    expect(storedDate('', '2026-10-14T09:30:00+09:00', true)).toBeNull();
+    expect(storedDate('2026-10-15T10:00', '2026-10-14T09:30:00+09:00', false)).toBe('2026-10-15T10:00:00+09:00');
+    expect(storedDate('2026-10-15', '2026-10-14T09:30:15Z', true)).toBe('2026-10-15T09:30:15Z');
+    const zone = process.env.TZ;
+    try {
+      process.env.TZ = 'America/New_York';
+      expect(storedDate('2026-01-15', null, true)).toBe('2026-01-15T00:00:00-05:00');
+      expect(storedDate('2026-07-15T08:00', '2026-01-15', true)).toBe('2026-07-15T08:00:00-04:00');
+      process.env.TZ = 'Asia/Kolkata';
+      expect(storedDate('2026-07-15', null, true)).toBe('2026-07-15T00:00:00+05:30');
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
   });
 
   it('counts and sends only what the editor may touch', () => {

@@ -121,10 +121,13 @@ export function protectPageTitle(legacyTitle?: () => string | undefined): Extens
   const repair = EditorState.transactionFilter.of((tr) => {
     if (!tr.docChanged || tr.annotation(ySyncAnnotation)) return tr;
     const fallback = legacyTitle?.();
-    const firstLine = tr.startState.doc.line(1);
-    const editingEmptyTitle = EMPTY_H1.test(firstLine.text) && tr.changes.touchesRange(0, firstLine.to);
-    if (fallback && !editingEmptyTitle && pageTitleRepair(tr.startState.doc, fallback)) {
-      const changes = pageTitleRepair(tr.newDoc, fallback);
+    const start = tr.startState.doc;
+    const missing = fallback ? pageTitleRepair(start, fallback) : null;
+    if (fallback && missing) {
+      const emptyTitle = !pageTitleRepair(start, fallback, { fillEmpty: false });
+      const editingTitle = emptyTitle && tr.changes.touchesRange(start.lineAt(missing.from).from, missing.from);
+      // An empty heading that this edit writes is the start of a new title.
+      const changes = editingTitle ? null : pageTitleRepair(tr.newDoc, fallback, { fillEmpty: emptyTitle });
       if (changes) return [tr, { changes, sequential: true }];
     }
     if (!userChangedDocument(tr) || !guardsTitle(tr)) return tr;

@@ -22,7 +22,7 @@ import { readFileSync, renameSync } from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseError, type PoolClient } from 'pg';
-import { blogFieldsCurrentSql, indexBlogSource, isBlogSpace, listsPages, type BlogFields } from './blogPublishing.js';
+import { blogFieldsCurrentSql, indexBlogSource, isBlogSpace, listsPages, snapshotBlogHistory, type BlogFields, type BlogHistory } from './blogPublishing.js';
 import * as matterNS from 'gray-matter';
 import { ulid } from 'ulidx';
 import type { CanvasDocument, CreatePageBody, FormDoc, PageKind, PageMeta, PageStatus, SpaceAssetMode, SpaceFirstView, SpaceGitStatus, SpaceInfo, SpaceVisibility, TableColumn, TableDoc, TableView, TemplateListItem, TreeNode } from '../shared/contracts.js';
@@ -32,7 +32,7 @@ import { badRequest, conflict, forbidden, notFound } from './errors.js';
 import { redactUrlUserinfo } from '../shared/redactUrl.js';
 import { translitSlug } from './translit.js';
 import { getPool, query, queryOne, withTransaction } from './db/pool.js';
-import { restrictionChainSql } from './access/roleSql.js';
+import { notClosedSql, restrictionChainSql } from './access/roleSql.js';
 import { withSpaceLock } from './db/redis.js';
 import * as links from './links.js';
 import * as pageIndex from './indexV2/store.js';
@@ -46,7 +46,8 @@ import { serverText } from './serverText.js';
 import { docIndexText, docIndexTextAsync } from './indexText.js';
 import { CANVAS_MAX_BYTES, canvasSearchText, parseJsonCanvas } from '../shared/canvas/index.js';
 import { isMdxPagePath } from '../shared/mdxMarkdown.js';
-import { inlineMarkdownToPlainText } from '../shared/inlineText.js';
+import { extractH1, findH1LineIndex, H1_RE } from '../shared/pageTitle.js';
+export { extractH1 };
 import { docExtOf, isMdxPath, isStrongIndexName, stripDocExt } from '../shared/mdx.js';
 import { computeVerification, hasVerificationProps, pickVerificationProps, VERIFICATION_KEYS, wikiPropertiesFor, WIKI_PROPERTIES_MARKER, type VerificationProps } from '../shared/verification.js';
 import { carryFrontmatterKeys, mergeFrontmatter, readFrontmatterBlock, writeFrontmatterKeys, type FolioFrontmatter, type FrontmatterKeyEdit } from './frontmatter.js';
@@ -269,49 +270,6 @@ function sanitizeAssetFilename(original: string): string {
   const stemRaw = path.basename(original, path.extname(original));
   const stem = sanitizeFilenameStem(stemRaw).replace(/\s+/g, '-');
   return `${stem || 'asset'}${ext}`;
-}
-
-// `\r?`: a CRLF file's lines keep their "\r" here (bodies are split on "\n"),
-// and `# Title\r` read as no heading at all — the page was titled by its file
-// name until an open normalized the text, and the "new" H1 then auto-renamed the file.
-const H1_RE = /^#[ \t]+(.+?)[ \t]*#*[ \t]*\r?$/;
-const FENCE_RE = /^(```+|~~~+)/;
-
-/** Line index of the first true ATX H1 (single '#'), skipping fenced code blocks. -1 if none. */
-function findH1LineIndex(lines: string[]): number {
-  let inFence = false;
-  let fenceMarker = '';
-  for (let i = 0; i < lines.length; i++) {
-    const trimmed = lines[i].trim();
-    const fenceMatch = FENCE_RE.exec(trimmed);
-    if (fenceMatch) {
-      if (!inFence) {
-        inFence = true;
-        fenceMarker = fenceMatch[1][0];
-      } else if (trimmed.startsWith(fenceMarker)) {
-        inFence = false;
-      }
-      continue;
-    }
-    if (inFence) continue;
-    const m = H1_RE.exec(lines[i]);
-    if (m && m[1].trim()) return i;
-  }
-  return -1;
-}
-
-/**
- * The page title: the first H1, as plain text. The heading's markdown is
- * resolved (`# ==Q4=={.green} **goals**` is "Q4 goals", `:status[x]` is "x",
- * `[a](u)` is "a"; shared/inlineText.ts), so the tree, tabs, search and the
- * space name show words instead of syntax — the file itself keeps the markup
- * and `replaceFirstH1` still writes whatever title it is given. A title with
- * no markup character is returned untouched.
- */
-export function extractH1(body: string): string | null {
-  const lines = body.split('\n');
-  const idx = findH1LineIndex(lines);
-  return idx === -1 ? null : inlineMarkdownToPlainText(H1_RE.exec(lines[idx])![1].trim());
 }
 
 /** A title as one heading line: a line break would turn the rest of it into body content. */
@@ -1059,7 +1017,7 @@ async function indexDocFile(space: string, relPath: string, abs: string, mtime: 
     const fallback = unparseableDocId(space, relPath);
     let id: string;
     if (blogFields && isLightFootprintSpace(space)) {
-      id = await resolveIndexOnlyId('doc', space, relPath, abs, size, blogFields.sourceHash);
+      id = await resolveIndexOnlyId('doc', space, relPath, abs, size, blogFields);
     } else {
       const claimed = takeIdClaim(abs);
       const current = !claimed && blogFields ? await getEntryIdByExactPath(space, relPath) : undefined;
@@ -1102,7 +1060,7 @@ async function indexDocFile(space: string, relPath: string, abs: string, mtime: 
   } else if (fileId || isLightFootprintSpace(space)) {
     // Light footprint: the id lives in pages_index only, never in the file.
     // So does the id of a file whose `id:` another page holds (fileIdIsOwn).
-    id = await resolveIndexOnlyId('doc', space, relPath, abs, size, isLightFootprintSpace(space) ? blogFields?.sourceHash : undefined);
+    id = await resolveIndexOnlyId('doc', space, relPath, abs, size, isLightFootprintSpace(space) ? blogFields : undefined);
   } else {
     // No id in the file: the Folio operation that put it here (a claim), else the page already indexed at this path
     // (its id was stripped from the file), else an id derived from space + path - never a random one, so a rebuilt
@@ -1332,7 +1290,36 @@ export async function findMovedPage(space: string, oldId: string): Promise<PageI
 const DERIVED_ID_TTL_MS = 30_000;
 const derivedIdCache = new Map<string, { at: number; map: Map<string, string> }>();
 
-async function resolveIndexOnlyId(kind: IndexOnlyKind, space: string, relPath: string, abs: string, size: number, sourceHash?: string): Promise<string> {
+/** Whether a trash item still holds the page `id` (an SQL expression) of space $1: the restore brings the page back under it. */
+const inTrashSql = (id: string): string => `EXISTS (SELECT FROM trash_items t WHERE t.space_slug = $1 AND
+  (t.page_id = ${id} OR t.payload->'ids' @> jsonb_build_array(jsonb_build_object('pageId', ${id}))))`;
+
+/**
+ * The page a blog file without an id continues when no indexed file with the same bytes went away: the owner of the
+ * slug its front matter names, or else a page a scan removed with these bytes. Never a page whose file is there.
+ */
+async function formerBlogIdentity(space: string, relPath: string, root: string, fields: BlogFields, taken: ReadonlySet<string>): Promise<string | undefined> {
+  if (fields.slug) {
+    const owner = await queryOne<{ id: string; path: string | null }>(
+      `SELECT s.page_id AS id, p.path FROM blog_post_slugs s
+         LEFT JOIN pages_index p ON p.id = s.page_id
+         LEFT JOIN blog_retired_pages r ON r.space_slug = s.space_slug AND r.page_id = s.page_id
+        WHERE s.space_slug = $1 AND s.slug = $2
+          AND (p.id IS NOT NULL AND p.space_slug = $1 AND p.kind = 'doc' OR p.id IS NULL AND r.page_id IS NOT NULL AND NOT ${inTrashSql('s.page_id')})`,
+      [space, fields.slug],
+    );
+    if (owner && !taken.has(owner.id) && !(owner.path && await pathExists(path.join(root, owner.path)))) return owner.id;
+  }
+  const same = await query<{ id: string; path: string | null }>(
+    `SELECT r.page_id AS id, r.path FROM blog_retired_pages r
+      WHERE r.space_slug = $1 AND r.source_hash = $2 AND NOT ${inTrashSql('r.page_id')}
+        AND NOT EXISTS (SELECT FROM pages_index p WHERE p.id = r.page_id)`,
+    [space, fields.sourceHash],
+  );
+  return (same.find((page) => page.path === relPath) ?? (same.length === 1 ? same[0] : undefined))?.id;
+}
+
+async function resolveIndexOnlyId(kind: IndexOnlyKind, space: string, relPath: string, abs: string, size: number, blogFields?: BlogFields): Promise<string> {
   const claimed = takeIdClaim(abs);
   if (claimed) return claimed;
   const byPath = await getEntryIdByExactPath(space, relPath);
@@ -1341,6 +1328,7 @@ async function resolveIndexOnlyId(kind: IndexOnlyKind, space: string, relPath: s
   const root = abs.slice(0, abs.length - relPath.length);
   const taken = indexOnlyOrphanClaims.get(space) ?? new Set<string>();
   indexOnlyOrphanClaims.set(space, taken);
+  const sourceHash = blogFields?.sourceHash;
   const candidates = await query<{ id: string; path: string }>(
     sourceHash
       ? "SELECT id, path FROM pages_index WHERE space_slug = $1 AND kind = $2 AND blog_fields->>'sourceHash' = $3"
@@ -1354,6 +1342,7 @@ async function resolveIndexOnlyId(kind: IndexOnlyKind, space: string, relPath: s
     matched = candidate.id;
     if (!sourceHash) break;
   }
+  if (!matched && blogFields?.sourceHash) matched = await formerBlogIdentity(space, relPath, root, blogFields, taken);
   if (matched) {
     taken.add(matched);
     return matched;
@@ -2302,12 +2291,18 @@ async function scanSpaceImpl(space: string, onProgress?: (progress: ScanProgress
   const removedPaths = scope ? [] : existingRows.map((r) => r.path).filter((p) => !stillPresent.has(p));
   if (!scope) {
     await query(
+      // A file can come back with a later commit (a revert). A restricted page loses its access rule here, so its
+      // attachments stay closed: only what every reader of the space could open returns with the page id.
       `WITH removed AS (
          DELETE FROM pages_index WHERE space_slug = $1 AND NOT (path = ANY($2::text[]))
-         RETURNING id, kind, space_slug
+         RETURNING id, kind, space_slug, path, blog_fields->>'sourceHash' AS source_hash
+       ), attachments AS (
+         INSERT INTO asset_retired_grants(space_slug, page_id, sha256)
+         SELECT r.space_slug, r.id, g.sha256 FROM removed r JOIN asset_page_grants g ON g.page_id = r.id
+         WHERE ${notClosedSql('r.id')} ON CONFLICT DO NOTHING
        )
-       INSERT INTO blog_retired_pages(space_slug, page_id)
-       SELECT r.space_slug, r.id FROM removed r JOIN blog_settings s ON s.space_slug = r.space_slug
+       INSERT INTO blog_retired_pages(space_slug, page_id, path, source_hash)
+       SELECT r.space_slug, r.id, r.path, r.source_hash FROM removed r JOIN blog_settings s ON s.space_slug = r.space_slug
        WHERE r.kind = 'doc' ON CONFLICT DO NOTHING`,
       [space, [...stillPresent]],
     );
@@ -3145,6 +3140,8 @@ export async function createPage(body: CreatePageBody, initial?: CreatePageIniti
     if (body.id && ((await getEntry(body.id)) || await retiredBlogIdentity(body.space, body.id))) {
       throw conflict('a page with this id already exists');
     }
+    // A new page is not the page a scan removed earlier: it gets none of that page's attachments.
+    if (body.id) await query('DELETE FROM asset_retired_grants WHERE space_slug = $1 AND page_id = $2', [body.space, body.id]);
     // FOLIO_STABLE_IDS: a page the client did not name itself gets the id of its path (see "Stable page ids").
     const idAtPath = async (rel: string): Promise<void> => {
       if (!body.id) id = await newPageIdAt(body.space, rel);
@@ -5735,6 +5732,8 @@ export interface TrashSpaceSnapshot extends TrashPagePayload {
   members: Array<{ userId: string; role: string }>;
   /** Roles of groups in the space (migration 053); absent in snapshots taken before it. */
   groupRoles?: Array<{ groupId: string; role: string }>;
+  /** What a blog space published (migrations 069 and 070): first publication, addresses, retired pages; absent for any other space and in older snapshots. */
+  blog?: BlogHistory;
   /** New admin-space deletion moves the complete repo (incl. .git), not only rootPath. */
   fullRepo?: boolean;
 }
@@ -5921,7 +5920,9 @@ async function buildSpaceSnapshot(space: string): Promise<TrashSpaceSnapshot | n
   const access = await snapshotPageAccess(space, { all: true });
   const ids = await snapshotTrashIds(space, { all: true });
   const attachments = await snapshotAttachmentAccess(space);
+  const blog = await snapshotBlogHistory(space);
   return {
+    ...(blog ? { blog } : {}),
     ...(attachments.length ? { attachments } : {}),
     v: 1,
     ...(access.length > 0 ? { access } : {}),
@@ -6087,6 +6088,13 @@ export async function deletePage(id: string, deletedBy: string | null, assertMay
 
     await propsSidecar.removeSidecars(root, props);
 
+    // The trash item holds the attachment grants now: a purge removes them for good, so the scan below must not keep them.
+    const childPrefix = entry.isIndex ? `${posixParent(entry.relPath)}/` : childDirRelPath ? `${childDirRelPath}/` : null;
+    await query(
+      `DELETE FROM asset_page_grants g USING pages_index p
+        WHERE p.id = g.page_id AND p.space_slug = $1 AND (p.id = $2 OR ($3::text IS NOT NULL AND substr(p.path, 1, length($3)) = $3))`,
+      [space, entry.id, childPrefix],
+    );
     await scanSpace(space);
     return trashId;
   });

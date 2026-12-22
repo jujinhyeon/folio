@@ -6,6 +6,7 @@ import { AlertTriangle, ChevronDown, ChevronRight, Sigma } from 'lucide-react';
 import type { PropertyType } from '@shared/contracts';
 import type { BaseCell, BaseColumn, BaseQueryResponse, BaseRow } from '@shared/bases/types';
 import { formatCalendarValue } from '../app/formatDate';
+import { newTabRel } from '../app/newTabRel';
 import { cellText, columnLabel, editText, editorFor, layOut, parseEdit, type CellEditor } from './model';
 import './i18n/register';
 
@@ -39,7 +40,7 @@ export function CellView({ cell, pageHref, plain }: { cell: BaseCell | undefined
     case 'link':
       if (cell.url) {
         return (
-          <a href={cell.url} target="_blank" rel="noopener noreferrer nofollow" className="text-blue-600 hover:underline dark:text-blue-400">
+          <a href={cell.url} target="_blank" rel={newTabRel(cell.url) + ' nofollow'} className="text-blue-600 hover:underline dark:text-blue-400">
             {cell.v}
           </a>
         );

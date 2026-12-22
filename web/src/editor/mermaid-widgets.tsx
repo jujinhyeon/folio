@@ -26,7 +26,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { syntaxTree } from '@codemirror/language';
 import { EditorView, WidgetType } from '@codemirror/view';
-import { MermaidBlock } from '../diagrams';
+import { MermaidBlock, openMermaidViewer } from '../diagrams';
 import { debounce } from './debounce';
 import { editorServicesFacet, setBlockAnchor } from './editor-services';
 import { t } from './i18n';
@@ -171,6 +171,7 @@ function toolbar(view: EditorView, dom: HTMLElement, zoom: { zoomBy: (factor: nu
   bar.appendChild(iconButton('zoomOut', t('mermaid.zoomOut'), () => zoom.zoomBy(1 / BUTTON_STEP)));
   bar.appendChild(iconButton('zoomIn', t('mermaid.zoomIn'), () => zoom.zoomBy(BUTTON_STEP)));
   bar.appendChild(iconButton('fit', t('mermaid.zoomReset'), () => zoom.reset()));
+  bar.appendChild(iconButton('maximize', t('mermaid.fullscreen'), () => openMermaidViewer(dom)));
   bar.appendChild(iconButton('pencil', t('mermaid.edit'), () => openModalFor(view, dom)));
   return bar;
 }

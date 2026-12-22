@@ -90,3 +90,19 @@ it('accepts blank separator lines with whitespace around a synced paragraph', ()
   const doc = '# Title\n \nExample ^sync-123\n \nOther';
   expect(sourceParagraph(doc, 'sync-123')?.text).toBe('Example');
 });
+
+it('leaves Escape and Enter to a running composition', () => {
+  vi.stubGlobal('fetch', async () => Response.json({ users: [], links: [] }));
+  const page = mount();
+  fireEvent.click(page.getAllByText('Edit synced block')[0]);
+  const input = page.getByRole('textbox') as HTMLInputElement;
+  fireEvent.change(input, { target: { value: 'Draft' } });
+  fireEvent.keyDown(input, { key: 'Escape', isComposing: true });
+  expect(input.isConnected).toBe(true);
+  expect(input.value).toBe('Draft');
+  // False when the default action, which submits the form, is prevented.
+  expect(fireEvent.keyDown(input, { key: 'Enter', isComposing: true })).toBe(false);
+  expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(true);
+  fireEvent.keyDown(input, { key: 'Escape' });
+  expect(input.isConnected).toBe(false);
+});

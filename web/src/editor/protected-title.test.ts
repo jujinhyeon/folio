@@ -35,6 +35,17 @@ describe('protected page title', () => {
     expect(state.doc.toString()).toBe('# Tabs\n\nBody more');
   });
 
+  it('keeps a new title typed on a page without a heading free of the old name', () => {
+    for (const lead of ['', '\n']) {
+      let state = EditorState.create({ doc: lead, extensions: [protectPageTitle(() => 'Old')], selection: { anchor: lead.length } });
+      for (const char of '# New') state = state.update(state.replaceSelection(char), { userEvent: 'input.type' }).state;
+      expect(state.doc.toString()).toBe(lead + '# New');
+    }
+    let state = EditorState.create({ doc: '# \n\nBody', extensions: [protectPageTitle(() => 'Old')] });
+    state = state.update({ changes: { from: 8, insert: '!' }, userEvent: 'input.type' }).state;
+    expect(state.doc.toString()).toBe('# Old\n\nBody!');
+  });
+
   it('allows renaming but rejects deleting H1 and its line boundary', () => {
     let state = EditorState.create({ doc: '# Old\n\nBody', extensions: [protectPageTitle()] });
     state = state.update({ changes: { from: 2, to: 5, insert: 'New' }, userEvent: 'input.type' }).state;

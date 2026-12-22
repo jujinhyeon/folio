@@ -12,6 +12,7 @@ import { PublicDownloadMenu } from './PublicDownloadMenu';
 import { PublicPageBody } from './PublicPageBody';
 import { PublicSearch } from './PublicSearch';
 import { PublicTree } from './PublicTree';
+import { confirmedData } from './confirmedData';
 import { pathToNode } from './treePaths';
 import { FOLIO_PRODUCT_URL, PUBLIC_SITE_QUERY_KEY, blogQueryOptions, appPageUrl, publicHomeUrl, publicPageUrl } from './publicSite';
 import '../i18n/register';
@@ -22,7 +23,8 @@ export interface PublicSiteViewProps {
   site: PublicSiteInfo;
   /** The page in the URL; absent at the site's home, which opens the graph when the space's first view is the graph, else `site.homePageId` (or lists the pages when the space has no home page). */
   pageId?: string;
-  missingPost?: boolean;
+  /** The post address in the URL names no page: the server is being asked again, or it does not know the address either. */
+  unresolvedPost?: 'checking' | 'missing';
 }
 
 /**
@@ -34,13 +36,13 @@ export interface PublicSiteViewProps {
  * /api/public/** routes only and builds every link with publicSite.ts. On a phone the left column
  * (footer included) folds behind a menu button, and the header's search and Ask AI shrink to icons.
  */
-export function PublicSiteView({ site, pageId, missingPost = false }: PublicSiteViewProps) {
+export function PublicSiteView({ site, pageId, unresolvedPost }: PublicSiteViewProps) {
   const { t } = useTranslation('app');
   const [menuOpen, setMenuOpen] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
   const { hash, pathname, search } = useLocation();
   const graphFirst = site.landing === 'graph';
-  const effectiveId = missingPost ? undefined : pageId ?? (graphFirst ? undefined : (site.homePageId ?? undefined));
+  const effectiveId = unresolvedPost ? undefined : pageId ?? (graphFirst ? undefined : (site.homePageId ?? undefined));
   // The home is open at its own URL, and on the home page's `/p/<id>` URL too (the breadcrumbs treat it as the root as well).
   // A site that opens on the graph has the graph as its home instead.
   const atHome = graphFirst ? !pageId : !effectiveId || effectiveId === site.homePageId;
@@ -60,9 +62,9 @@ export function PublicSiteView({ site, pageId, missingPost = false }: PublicSite
     retry: false,
   });
 
-  const treeData = site.postSlugs && (treeQuery.isError || treeQuery.isFetching) ? undefined : treeQuery.data;
+  const treeData = confirmedData(site, treeQuery);
   const nodes = useMemo(() => treeData ? getTopLevelNodes(treeData) : [], [treeData]);
-  const page = pageQuery.isError || (site.postSlugs && pageQuery.isFetching) ? undefined : pageQuery.data?.page;
+  const page = confirmedData(site, pageQuery)?.page;
   // The server answered an id that no longer exists with the page it used to mean (server/storage.ts findMovedPage):
   // move the address bar to the page's current address, so the link that is shared from here is the stable one.
   const navigate = useNavigate();
@@ -146,7 +148,7 @@ export function PublicSiteView({ site, pageId, missingPost = false }: PublicSite
     }));
   }, [page, nodes, site, graphFirst]);
 
-  const pageNotFound = missingPost || (pageQuery.isError && pageQuery.error instanceof ApiError && pageQuery.error.status === 404);
+  const pageNotFound = unresolvedPost === 'missing' || (pageQuery.isError && pageQuery.error instanceof ApiError && pageQuery.error.status === 404);
 
   return (
     <div className="folio-site flex h-full min-h-0 bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
@@ -197,8 +199,8 @@ export function PublicSiteView({ site, pageId, missingPost = false }: PublicSite
 
           <div className="mt-2 min-h-0 flex-1 overflow-y-auto px-2 pb-3">
             {treeQuery.isLoading && <p className="px-1.5 py-2 text-xs text-neutral-400">{t('ui.loading')}</p>}
-            {treeQuery.isError && <p className="px-1.5 py-2 text-xs text-red-600 dark:text-red-400">{t('publicSite.treeFailed')}</p>}
-            {treeQuery.data && (
+            {treeQuery.isError && !treeData && <p className="px-1.5 py-2 text-xs text-red-600 dark:text-red-400">{t('publicSite.treeFailed')}</p>}
+            {treeData && (
               <PublicTree
                 site={site}
                 nodes={nodes}
@@ -306,7 +308,7 @@ export function PublicSiteView({ site, pageId, missingPost = false }: PublicSite
         </header>
 
         <main ref={mainRef} data-folio-site-part="main" className="min-h-0 flex-1 overflow-auto">
-          {pageQuery.isLoading && <div className="p-8 text-sm text-neutral-400">{t('ui.loading')}</div>}
+          {(pageQuery.isLoading || unresolvedPost === 'checking') && <div className="p-8 text-sm text-neutral-400">{t('ui.loading')}</div>}
           {pageNotFound && (
             <div className="p-8 text-sm text-neutral-500 dark:text-neutral-400">
               <p>{t('publicSite.pageNotFound')}</p>
@@ -315,7 +317,7 @@ export function PublicSiteView({ site, pageId, missingPost = false }: PublicSite
               </Link>
             </div>
           )}
-          {pageQuery.isError && !pageNotFound && (
+          {pageQuery.isError && !pageNotFound && !page && (
             <div className="p-8 text-sm text-red-600 dark:text-red-400">{t('publicSite.loadFailed')}</div>
           )}
           {page && (
@@ -323,17 +325,17 @@ export function PublicSiteView({ site, pageId, missingPost = false }: PublicSite
               <PublicPageBody site={site} page={page} />
             </div>
           )}
-          {!missingPost && graphFirst && !pageId && (
+          {!unresolvedPost && graphFirst && !pageId && (
             <Suspense fallback={<div className="p-8 text-sm text-neutral-400">{t('ui.loading')}</div>}>
               <PublicGraph site={site} />
             </Suspense>
           )}
-          {!missingPost && !effectiveId && !graphFirst && (
+          {!unresolvedPost && !effectiveId && !graphFirst && (
             <div className="mx-auto max-w-2xl px-6 py-10">
               <h1 className="mb-4 text-2xl font-semibold tracking-tight">{siteName}</h1>
               {treeQuery.isLoading && <p className="text-sm text-neutral-400">{t('ui.loading')}</p>}
-              {treeQuery.data && nodes.length === 0 && <p className="text-sm text-neutral-500 dark:text-neutral-400">{t('publicSite.empty')}</p>}
-              {treeQuery.data && nodes.length > 0 && (
+              {treeData && nodes.length === 0 && <p className="text-sm text-neutral-500 dark:text-neutral-400">{t('publicSite.empty')}</p>}
+              {treeData && nodes.length > 0 && (
                 <PublicTree site={site} nodes={nodes} defaultOpen="all" ariaLabel={t('publicSite.index.label')} />
               )}
             </div>

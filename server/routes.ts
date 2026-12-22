@@ -87,7 +87,7 @@ import * as graph from './graph.js';
 import { userViewer } from './accessSql.js';
 import * as groupRoutes from './groups/routes.js';
 import * as assets from './assets.js';
-import { bindSubmittedAssets } from './assetRoute.js';
+import { bindSubmittedAssets, saveSubmittedBody } from './assetRoute.js';
 import * as git from './git.js';
 import * as gitSync from './gitSync.js';
 import { storeUploadedAsset } from './assetIntake.js';
@@ -1287,16 +1287,13 @@ export function registerRoutes(app: FastifyInstance): void {
       // (SHELL's tree reorder always sends order alone, same shape as an icon/cover-only
       // PUT) — not handled in this branch, same as icon/cover's own precedent above only
       // fully applies to the no-markdown path.
-      let previousBody = '';
-      const rememberBody = markdownBody.includes('/a/') ? (before: string) => { previousBody = before; } : undefined;
       let result;
       try {
-        result = await collab.editDocBody(id, markdownBody, iconOverride, coverOverride, body.baseRevision, rememberBody);
+        result = await saveSubmittedBody(user, id, markdownBody, iconOverride, coverOverride, body.baseRevision);
       } catch (err) {
         if (err instanceof collab.RevisionConflictError) return reply.status(409).send({ error: err.message, code: err.code, currentRevision: err.currentRevision });
         throw err;
       }
-      await bindSubmittedAssets(user, id, markdownBody, [iconOverride, coverOverride], previousBody, previousFields);
       gitSync.noteActivity(entry.space);
       return result;
     }

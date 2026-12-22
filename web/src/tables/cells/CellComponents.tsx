@@ -10,6 +10,7 @@ import { OptionPicker } from './OptionPicker';
 import { ValueChips } from './Chip';
 import { AnchoredPanel } from '../ui/AnchoredPanel';
 import { formatCalendarValue } from '../../app/formatDate';
+import { newTabRel } from '../../app/newTabRel';
 import { cellToText, formatCellText } from '../core';
 import { colorForValue, isOutOfList } from '../colors';
 import { Chip } from './Chip';
@@ -442,7 +443,7 @@ export function LinkCell(props: Props) {
           // Same treatment as file links elsewhere in Folio: new tab, and
           // noreferrer so an external target can't reach back via opener.
           target="_blank"
-          rel="noreferrer noopener"
+          rel={newTabRel(url)}
           aria-label={t('cell.openLink')}
           title={url}
           onClick={(event) => event.stopPropagation()}

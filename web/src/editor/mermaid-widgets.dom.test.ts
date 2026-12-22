@@ -14,7 +14,8 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import type { EditorView } from '@codemirror/view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../diagrams', () => ({ MermaidBlock: () => null }));
+const openMermaidViewer = vi.hoisted(() => vi.fn());
+vi.mock('../diagrams', () => ({ MermaidBlock: () => null, openMermaidViewer }));
 
 const { blockAnchorField, editorServicesFacet } = await import('./editor-services');
 const { MermaidWidget } = await import('./mermaid-widgets');
@@ -133,14 +134,22 @@ describe('MermaidWidget in live mode', () => {
     expect(page.opened).toEqual([]);
   });
 
-  it('offers three zoom tools before the pencil', () => {
+  it('opens the diagram over the whole window from the toolbar', () => {
+    const page = mount();
+    const tool = page.dom.querySelectorAll<HTMLElement>('.cm-md-blocktools button')[3];
+    click(tool);
+    expect(openMermaidViewer).toHaveBeenCalledWith(page.dom);
+    expect(page.opened).toEqual([]);
+  });
+
+  it('offers three zoom tools and the full screen before the pencil', () => {
     const page = mount();
 
     // Labels are translated (the suite runs in whatever language i18n booted
     // in), so this asserts the SHAPE of the toolbar; which button edits is
     // covered by the pencil test above.
-    expect(page.tools).toHaveLength(4);
-    expect(new Set(page.tools).size).toBe(4);
+    expect(page.tools).toHaveLength(5);
+    expect(new Set(page.tools).size).toBe(5);
   });
 
   it('zoom buttons scale the stage, and fit puts it back', () => {

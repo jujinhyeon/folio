@@ -61,6 +61,11 @@ function titleForm(view: EditorView, request: Request) {
   };
   dom.addEventListener('keydown', event => {
     event.stopPropagation();
+    // The input method's own key: it confirms or cancels the text being composed.
+    if (event.isComposing || event.keyCode === 229) {
+      if (event.key === 'Enter') event.preventDefault();
+      return;
+    }
     if (event.key === 'Escape') {
       event.preventDefault();
       cancel();

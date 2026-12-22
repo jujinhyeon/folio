@@ -850,6 +850,7 @@ export const GRAPH_PAGE_LIMIT = 10_000;
 //        `fragment` absent: the whole page body; a heading (its slug, or the text as written in `[[Note#Heading]]`):
 //        that heading and everything under it up to the next heading of the same or a higher level; `^id`: the block
 //        that carries the id (a paragraph, a list item with its children, or the block above an id standing alone).
+//        The notes of the footnote marks in a section or block follow it when they stand elsewhere in the page.
 //        A fragment the page does not have: 404 `fragment not found`. Only documents embed (400 otherwise).
 //        `depth` is the nesting level of this embed — the client sends 1 for an embed in the page it shows and adds one
 //        for an embed inside an embedded note; above EMBED_MAX_DEPTH (3) the server refuses (400). The client also keeps
@@ -1075,8 +1076,13 @@ export interface PagePropertiesResponse {
   wikiProperties?: WikiProperties;
   /** Present only for a current, parseable document. Null means it has no front matter. */
   propertyEtag?: string | null;
-  /** The whole front matter as parsed (Folio keys included, foreign keys kept). */
+  /**
+   * The whole front matter as parsed (Folio keys included, foreign keys kept). A YAML timestamp is text: the day, or
+   * the UTC time without an offset. In a document, one written with a UTC offset keeps that offset and its local time.
+   */
   properties: Record<string, unknown>;
+  /** Keys whose date must carry a UTC offset on this page (`date` in the blog space, where it is the publication time). Absent: none. */
+  offsetDates?: string[];
   /** Effective types (space types + inference for keys without a type). */
   types: Record<string, PropertyType>;
   /** Folio-owned keys (id, order, status, icon, cover) whose current value Folio would not write itself — shown read-only as "foreign value". */

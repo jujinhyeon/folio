@@ -16,6 +16,10 @@ export type Labels = typeof en;
 // loading remote media, running embeds, or interpreting raw HTML from a private document.
 const markdown = unified().use(remarkParse).use(remarkGfm).use(remarkCjkFriendly).use(remarkRehype, {
   handlers: { image: (_state, node) => ({ type: 'text', value: node.alt ?? '' }) },
+  // Links and attributes are dropped below: a rule replaces the heading meant for screen readers, and nothing leads back.
+  footnoteLabel: ' ',
+  footnoteLabelTagName: 'hr',
+  footnoteBackContent: () => [],
 }).use(rehypeSanitize, {
   tagNames: ['p', 'br', 'hr', 'em', 'strong', 'del', 'code', 'pre', 'blockquote', 'ul', 'ol', 'li',
     'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'table', 'thead', 'tbody', 'tr', 'td', 'th', 'sup', 'sub'],

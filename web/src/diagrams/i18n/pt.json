@@ -4,7 +4,12 @@
     "errorTitle": "Falha ao renderizar o diagrama",
     "staleVersion": "Há uma nova versão do Folio disponível — recarregue a página (⌘R)",
     "copySource": "Copiar código-fonte do diagrama",
-    "copied": "Copiado"
+    "copied": "Copiado",
+    "fullscreen": "Abrir em tela cheia",
+    "zoomIn": "Aumentar zoom",
+    "zoomOut": "Diminuir zoom",
+    "fit": "Ajustar o diagrama",
+    "close": "Fechar"
   },
   "board": {
     "loading": "Carregando quadro…",

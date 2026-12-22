@@ -1,8 +1,9 @@
 import { bindOfflineReaderAccount } from './auth/offlineReader.js';
+import * as collab from './collab.js';
 import { markdownAssetHashes } from './markdownAssetReferences.js';
 import { pageAssetHashes } from './assetReferences.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import type { User } from '../shared/contracts.js';
+import type { PageMeta, User } from '../shared/contracts.js';
 import { userViewer, visiblePagesSql } from './accessSql.js';
 import * as assets from './assets.js';
 import { effectivePageRole, requireSession, roleAtLeast } from './auth/session.js';
@@ -11,7 +12,7 @@ import { notFound } from './errors.js';
 import { shareGrantsPage } from './export/shareScope.js';
 import { isPublicPage } from './publicSites.js';
 import { serveHeaders } from './safeServe.js';
-import { getEntry, type PageIndexEntry } from './storage.js';
+import { getEntry, requireEntry, type PageIndexEntry } from './storage.js';
 
 type AssetParams = { sha: string; filename: string };
 type PageAssetParams = AssetParams & { id: string };
@@ -45,13 +46,39 @@ export async function bindSubmittedAssets(
   const hashes = await markdownAssetHashes(markdown, fields);
   if (!hashes.size) return;
   const existing = await markdownAssetHashes(previousMarkdown, previousFields);
+  await bindReadable(user, pageId, [...hashes].filter((sha) => !existing.has(sha)));
+}
+
+async function bindReadable(user: User, pageId: string, hashes: string[]): Promise<void> {
   for (const sha of hashes) {
-    if (existing.has(sha)) continue;
     if (await mayReadRaw(user, sha)) await query(
       `WITH bound AS (INSERT INTO asset_page_grants (sha256, page_id) VALUES ($1, $2) ON CONFLICT DO NOTHING)
        DELETE FROM asset_uploaders WHERE sha256 = $1 AND user_id = $3`, [sha, pageId, user.id],
     );
   }
+}
+
+/** Saves a whole document body whose text `user` wrote, and binds the attachments it adds. */
+export async function saveSubmittedBody(
+  user: User, id: string, markdown: string, icon?: string | null, cover?: string | null, baseRevision?: string,
+): Promise<PageMeta> {
+  const entry = await requireEntry(id);
+  let previousBody = '';
+  const rememberBody = markdown.includes('/a/') ? (before: string) => { previousBody = before; } : undefined;
+  const result = await collab.editDocBody(id, markdown, icon, cover, baseRevision, rememberBody);
+  await bindSubmittedAssets(user, id, markdown, [icon, cover], previousBody, [entry.icon, entry.cover]);
+  return result;
+}
+
+/** Runs a write of table cells and binds the attachments that `submitted`, the caller's own input, adds to link columns. */
+export async function saveSubmittedCells<T>(user: User, id: string, submitted: unknown, write: () => Promise<T>): Promise<T> {
+  const text = JSON.stringify(submitted) ?? '';
+  if (!text.includes('/a/')) return write();
+  const existing = await pageAssetHashes(await requireEntry(id));
+  const result = await write();
+  const hashes = await pageAssetHashes(await requireEntry(id));
+  await bindReadable(user, id, [...hashes].filter((sha) => !existing.has(sha) && text.includes(sha)));
+  return result;
 }
 
 async function boundReference(entry: PageIndexEntry, sha: string): Promise<boolean> {

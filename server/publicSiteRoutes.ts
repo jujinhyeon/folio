@@ -29,10 +29,9 @@ import {
   type User,
 } from '../shared/contracts.js';
 import type { BaseQueryResponse } from '../shared/bases/types.js';
-import { baseFenceSources } from '../shared/markdownFences.js';
-import { isMdxPagePath } from '../shared/mdxMarkdown.js';
 import { isBlogSpace } from './blogPublishing.js';
 import { recordAudit } from './audit.js';
+import { publicBaseSources, withPublicCovers } from './bases/publicCovers.js';
 import { answerGuestBase, publicBaseBlockBodySchema, windowParams } from './bases/routes.js';
 import * as session from './auth/session.js';
 import { assertNoDemoPublicHostnames, isDemoMode } from './demo.js';
@@ -166,7 +165,7 @@ export function registerPublicSiteRoutes(app: FastifyInstance): void {
     const entry = await requirePublicPage(request, site);
     if (entry.kind !== 'base') throw notFound('page');
     const { text } = await storage.readBaseRaw(entry.id);
-    return answerGuestBase({ kind: 'public', space: site.slug }, text, entry.id, windowParams(request.query));
+    return withPublicCovers(await answerGuestBase({ kind: 'public', space: site.slug }, text, entry.id, windowParams(request.query)), entry);
   });
 
   // A ```base block of a public page (a document, or a text card of a canvas). Answered only when the page holds that
@@ -175,13 +174,8 @@ export function registerPublicSiteRoutes(app: FastifyInstance): void {
     const site = await requirePublicSpace(request);
     const entry = await requirePublicPage(request, site);
     const body = parseBody(publicBaseBlockBodySchema, request.body);
-    const doc = await buildPageDoc(entry, { kind: 'public', space: site.slug });
-    const blocks =
-      typeof doc.markdown === 'string'
-        ? baseFenceSources(doc.markdown, isMdxPagePath(doc.path))
-        : (doc.canvas?.document?.nodes ?? []).flatMap((node) => (node.type === 'text' ? baseFenceSources(node.text) : []));
-    if (!blocks.includes(body.source)) throw notFound('base block');
-    return answerGuestBase({ kind: 'public', space: site.slug }, body.source, entry.id, body);
+    if (entry.kind === 'base' || !(await publicBaseSources(entry)).includes(body.source)) throw notFound('base block');
+    return withPublicCovers(await answerGuestBase({ kind: 'public', space: site.slug }, body.source, entry.id, body), entry);
   });
 
   // .../pages/:id/export.(md|pdf|docx) - opt-in per space, throttled per IP.

@@ -1,11 +1,15 @@
 {
-  "open": "Abrir en Folio",
-  "openFailed": "No se pudo abrir la aplicación. Revisa la configuración de enlaces del navegador.",
+  "open": "Abrir en la aplicación",
+  "openFailed": "La aplicación no se abrió. En los ajustes de aplicaciones del navegador, comprueba que Folio puede abrir enlaces web+folio.",
+  "openBlocked": "El navegador no abrió la aplicación automáticamente.",
   "install": "Instalar Folio",
   "ios": "En Safari, pulsa Compartir y luego Añadir a pantalla de inicio.",
   "installFailed": "No se pudo abrir la ventana de instalación.",
   "file": "Importar Markdown",
   "share": "Crear una página con el contenido compartido",
   "invalid": "Elige un archivo Markdown UTF-8 no vacío de hasta 4 MB.",
-  "empty": "No hay texto ni enlaces que guardar."
+  "empty": "No hay texto ni enlaces que guardar.",
+  "opened": "Abierto en la aplicación Folio.",
+  "always": "Abrir siempre los enlaces a documentos en la aplicación",
+  "alwaysHint": "Un enlace a un documento que se abre en este navegador pasa directamente a la aplicación Folio."
 }

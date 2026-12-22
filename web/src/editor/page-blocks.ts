@@ -1,12 +1,11 @@
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, language, syntaxTree } from '@codemirror/language';
 import { ChangeSet, EditorSelection, type ChangeSpec, type EditorState, type Text } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
-import type { SyntaxNode, Tree } from '@lezer/common';
+import { TreeFragment, type ChangedRange, type SyntaxNode, type Tree } from '@lezer/common';
 import { matchBlockIdAtEnd } from '@shared/ofm/blockId';
 import { parseGfmTable, serializeGfmTable } from './table/model/gfm-table';
 import { blockAnchor, pickBlocks } from './block-selection';
 import { lineLead } from './block-commands';
-import { listRun, orderedRunStart, startNumberEdit } from './list-run';
 import { undoFacet } from './collab/undo';
 import { computeBlockSpecs, isCalloutMarkerLine } from './live-decorations';
 import { isMdxState } from './live-preview';
@@ -76,7 +75,9 @@ function groupBlocks(spans: PageBlock[], doc: Text, limit: number): PageBlock[] 
   const roots: PageBlock[] = [];
   const stack: PageBlock[] = [];
   let end = -1;
-  for (const block of spans.sort((a, b) => a.from - b.from || b.to - a.to)) {
+  // An item that holds only a formula or an embed covers the same lines as its widget and is still an item.
+  const item = (block: PageBlock) => Number(block.kind === 'ListItem');
+  for (const block of spans.sort((a, b) => a.from - b.from || b.to - a.to || item(b) - item(a))) {
     if (block.from <= end || block.from >= limit) continue;
     end = block.to;
     const text = doc.lineAt(block.from).text;
@@ -139,14 +140,86 @@ export function selectBlocks(view: EditorView, range: BlockRange, anchor = range
   });
 }
 
-function edit(view: EditorView, changes: ChangeSpec, start: number, length: number, userEvent: string, caret?: number): boolean {
+function orderedItems(list: SyntaxNode): { item: SyntaxNode; mark: SyntaxNode }[] {
+  return list.getChildren('ListItem').flatMap(item => {
+    const mark = item.getChild('ListMark');
+    return mark ? [{ item, mark }] : [];
+  });
+}
+
+/**
+ * New numbers for the ordered lists that gained or lost items in `changes`, as an edit of the changed text.
+ * A list keeps the start it had. The later part of a split list counts on, and a part nested in the list starts at 1.
+ */
+function renumberLists(state: EditorState, changes: ChangeSet): ChangeSet {
+  const parser = state.facet(language)?.parser;
+  const old = ensureSyntaxTree(state, state.doc.length, 100);
+  const doc = changes.apply(state.doc);
+  if (!parser || !old) return ChangeSet.empty(doc.length);
+  const edited: ChangedRange[] = [];
+  changes.iterChangedRanges((fromA, toA, fromB, toB) => { edited.push({ fromA, toA, fromB, toB }); });
+  const tree = parser.parse(doc.toString(), TreeFragment.applyChanges(TreeFragment.addTree(old), edited));
+  const before = changes.invertedDesc;
+  /** Where the list that held the item starts in the old text; undefined for an item the edit wrote. */
+  const origins = new Map<number, number | undefined>();
+  const origin = (list: SyntaxNode) => {
+    if (!origins.has(list.from)) {
+      const kept = orderedItems(list).find(({ mark }) => oldList(mark.from));
+      origins.set(list.from, kept && oldList(kept.mark.from)!.from);
+    }
+    return origins.get(list.from);
+  };
+  const oldList = (pos: number): SyntaxNode | null => {
+    if (edited.some(range => pos >= range.fromB && pos < range.toB)) return null;
+    const mark = old.resolveInner(before.mapPos(pos, 1), 1);
+    const list = mark.name === 'ListMark' ? mark.parent?.parent : null;
+    return list?.name === 'OrderedList' ? list : null;
+  };
+  const counted = new Map<number, number>();
+  const numbers: ChangeSpec[] = [];
+  tree.iterate({ enter(ref) {
+    if (ref.name !== 'OrderedList') return;
+    const list = ref.node;
+    const items = orderedItems(list);
+    const from = origin(list);
+    if (from === undefined) return;
+    const source = items.map(({ mark }) => oldList(mark.from)).find(found => found)!;
+    const first = orderedItems(source)[0].mark;
+    let nested = false;
+    for (let up = list.parent; up; up = up.parent) if (up.name === 'OrderedList' && origin(up) === from) nested = true;
+    let number = nested ? 1 : counted.get(from) ?? Number.parseInt(state.sliceDoc(first.from, first.to), 10);
+    if (!nested) counted.set(from, number + items.length);
+    if (items.length === orderedItems(source).length && items.every(({ mark }) => oldList(mark.from)?.from === from)) return;
+    for (const { item, mark } of items) {
+      const written = doc.sliceString(mark.from, mark.to - 1);
+      const next = String(number++);
+      if (written === next) continue;
+      numbers.push({ from: mark.from, to: mark.to - 1, insert: next });
+      // A longer number moves the item's text to the right: what belongs to the item moves along.
+      const wider = next.length - written.length;
+      const line = doc.lineAt(mark.from);
+      const inside = columns(listPadding(line.text));
+      for (let n = line.number + 1; wider > 0 && n <= doc.lineAt(item.to).number; n++) {
+        const row = doc.line(n);
+        if (row.text.trim() && columns(/^[ \t]*/.exec(row.text)![0]) >= inside) numbers.push({ from: row.from, insert: ' '.repeat(wider) });
+      }
+    }
+  } });
+  return ChangeSet.of(numbers, doc.length);
+}
+
+function edit(view: EditorView, spec: ChangeSpec, start: number, length: number, userEvent: string, caret?: number): boolean {
   if (view.state.readOnly) return false;
+  const edited = view.state.changes(spec);
+  const numbers = renumberLists(view.state, edited);
+  const changes = edited.compose(numbers);
+  const from = numbers.mapPos(start, -1);
   const manager = view.state.facet(undoFacet)?.undoManager;
   manager?.stopCapturing();
   view.dispatch({
     changes, userEvent, scrollIntoView: true,
-    selection: caret == null ? EditorSelection.single(start, start + length) : EditorSelection.single(caret),
-    effects: caret == null ? pickBlocks.of(start) : [],
+    selection: caret == null ? EditorSelection.single(from, numbers.mapPos(start + length, 1)) : EditorSelection.single(numbers.mapPos(caret, 1)),
+    effects: caret == null ? pickBlocks.of(from) : [],
   });
   manager?.stopCapturing();
   return true;
@@ -172,7 +245,9 @@ function removal(state: EditorState, range: BlockRange, takeBefore: boolean) {
   const { from, to } = bounds(range);
   const previous = siblings[first - 1];
   const next = siblings[last + 1];
-  const start = takeBefore && previous ? previous.to : from;
+  // All children of a parent: the line break before them goes too, or an empty line stays under the parent.
+  const wholeGroup = !previous && !next && from > 0 && !pageBlocks(state).some(block => block.from === from);
+  const start = takeBefore && previous ? previous.to : from - Number(wholeGroup);
   const end = !takeBefore && next ? next.from : to;
   if (state.sliceDoc(start, from).trim() || state.sliceDoc(to, end).trim()) return { from, to, insert: '' };
   const gap = previous && next ? next.from - previous.to - (end - start) : 0;
@@ -214,6 +289,24 @@ function listPadding(text: string): string {
   return /^\s*(?:[-+*]|\d+[.)])[ \t]+/.exec(text)?.[0] ?? '';
 }
 
+/** The width of a line's lead; a tab reaches the next multiple of four. */
+function columns(lead: string): number {
+  let width = 0;
+  for (const char of lead) width += char === '\t' ? 4 - (width % 4) : 1;
+  return width;
+}
+
+/** The row with the indentation `old` changed to `next`. */
+function reindent(row: string, old: string, next: string): string {
+  const space = /^[ \t]*/.exec(row)![0];
+  const shift = columns(next) - columns(old);
+  if (row.startsWith(old) && (shift % 4 === 0 || !space.slice(old.length).includes('\t'))) return next + row.slice(old.length);
+  // Text to the left of its block continues a paragraph wherever the block goes.
+  if (columns(space) < columns(old)) return row;
+  // A tab does not move by less than its own width.
+  return ' '.repeat(columns(space) + shift) + row.slice(space.length);
+}
+
 export function nestBlocks(view: EditorView, range: BlockRange, out: boolean): boolean {
   const { siblings, first, last } = range;
   const { state } = view;
@@ -225,7 +318,6 @@ export function nestBlocks(view: EditorView, range: BlockRange, out: boolean): b
   const previous = siblings[first - 1];
   if (!out && (!previous || previous.kind !== kind)) return false;
   const list = kind === 'ListItem';
-  const width = list ? /^[ \t]*/.exec(line.text)![0].length : 0;
   const roots = pageBlocks(state);
   const parent = (items: PageBlock[]): PageBlock | undefined => {
     const block = items.find(item => item.from < from && item.to >= to);
@@ -238,28 +330,25 @@ export function nestBlocks(view: EditorView, range: BlockRange, out: boolean): b
   };
   const owner = parent(roots);
   if (out && !owner) return false;
-  let padding = paragraphIndent;
+  const indent = (pos: number) => (list ? /^[ \t]*/ : /^\u2003*/).exec(state.doc.lineAt(pos).text)![0];
+  const old = indent(from);
+  let next = out ? old.slice(1) : old + paragraphIndent;
   if (list) {
-    const target = out ? /^[ \t]*/.exec(state.doc.lineAt(owner!.from).text)![0].length
-      : listPadding(state.doc.lineAt(previous.from).text).length;
-    const delta = out ? width - target : target - width;
+    const target = out ? columns(indent(owner!.from)) : columns(listPadding(state.doc.lineAt(previous.from).text));
+    const delta = out ? columns(old) - target : target - columns(old);
     if (delta <= 0) return false;
-    padding = ' '.repeat(delta);
+    const tabs = /^ *\t/m.test(state.sliceDoc(from, to));
+    next = out ? indent(owner!.from) : tabs ? '\t'.repeat(Math.ceil(delta / 4)) + old : old + ' '.repeat(delta);
   }
   const changes: ChangeSpec[] = [];
   for (let n = line.number; n <= state.doc.lineAt(to).number; n++) {
     const row = state.doc.line(n);
     if (!row.text.trim()) continue;
-    if (out && !row.text.startsWith(padding)) return false;
-    changes.push({ from: row.from, to: row.from + (out ? padding.length : 0), insert: out ? '' : padding });
+    const text = reindent(row.text, old, next);
+    const kept = row.text.trimStart().length;
+    changes.push({ from: row.from, to: row.to - kept, insert: text.slice(0, text.length - kept) });
   }
-  let set = state.changes(changes);
-  if (list && /^ *\d+[.)]/.test(line.text)) {
-    const nested = set.apply(state.doc);
-    const start = listRun(nested, line.number)[0] === line.number ? 1 : orderedRunStart(nested, line.number) ?? 1;
-    const numbers = startNumberEdit(nested, line.number, start);
-    set = set.compose(ChangeSet.of(numbers, nested.length));
-  }
+  const set = state.changes(changes);
   const caret = state.selection.main.empty ? set.mapPos(state.selection.main.head, 1) : undefined;
   return edit(view, set, from, set.mapPos(to, 1) - from, out ? 'input.dedent' : 'input.indent', caret);
 }
@@ -337,17 +426,21 @@ export function levelDrop(state: EditorState, source: BlockRange, target: BlockR
   const block = target.siblings[target.first];
   if (source.siblings === target.siblings || (block.kind !== 'Paragraph' && block.kind !== 'ListItem') ||
       source.siblings.slice(source.first, source.last + 1).some(item => item.kind !== block.kind)) return null;
-  const at = after ? block.to : block.from;
-  if (at >= from && at <= to) return null;
   const list = block.kind === 'ListItem';
-  const indent = (pos: number) => (list ? /^ */ : /^\u2003*/).exec(state.doc.lineAt(pos).text)![0];
+  const indent = (pos: number) => (list ? /^[ \t]*/ : /^\u2003*/).exec(state.doc.lineAt(pos).text)![0];
   const prefix = indent(from);
   const dest = indent(block.from);
-  const rows = state.sliceDoc(from, to).split('\n');
-  if (rows.some(row => row.trim() && (!row.startsWith(prefix) || row.startsWith('\t')))) return null;
-  const body = rows.map(row => row.trim() ? dest + row.slice(prefix.length) : row).join('\n');
+  const rows = state.sliceDoc(from, to).split('\n').map(row => row.trim() ? reindent(row, prefix, dest) : row);
+  // A numbered item that joins no numbered list starts one.
+  const moved = rows.join('\n');
+  const body = list ? moved.replace(/^([ \t]*)\d+(?=[.)])/, (_, space) => space + '1') : moved;
+  const at = after ? block.to : block.from;
+  // The last child, dropped after its parent, is already in place: only its level changes.
+  if (after && at === to && block.from < from) {
+    return (view: EditorView) => edit(view, { from, to, insert: body }, from, body.length, 'move.block');
+  }
+  if (at >= from && at <= to) return null;
   const cut = removal(state, source, source.last === source.siblings.length - 1);
-  if (source.first === 0 && source.last === source.siblings.length - 1 && from > 0) cut.from--;
   if (cut.from < at && at < cut.to) return null;
   const gap = separator(block, block);
   const insert = after ? gap + body : body + gap;

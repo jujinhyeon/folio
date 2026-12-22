@@ -15,6 +15,7 @@ import { GraphCanvas, type GraphCanvasHandle } from '../graph/GraphCanvas';
 import { GraphLegend, legendHighlight, overlayInsets } from '../graph/GraphLegend';
 import { buildGraphView, isPageNode, type ViewNode } from '../graph/graphModel';
 import { useGraphSettings } from '../graph/graphSettings';
+import { confirmedData } from './confirmedData';
 import { PUBLIC_SITE_QUERY_KEY, blogQueryOptions, publicPageUrl } from './publicSite';
 import '../i18n/register';
 
@@ -33,7 +34,7 @@ export function PublicGraph({ site }: { site: PublicSiteInfo }) {
   const legendRef = useRef<HTMLDivElement>(null);
   const fitInsets = useCallback(() => overlayInsets(overlayRef.current, legendRef.current), []);
 
-  const { data: graph, error, isLoading, isFetching } = useQuery({
+  const graphQuery = useQuery({
     queryKey: [PUBLIC_SITE_QUERY_KEY, site.space, 'graph'],
     queryFn: () => api.getPublicGraph(site.space),
     staleTime: 60_000,
@@ -41,7 +42,8 @@ export function PublicGraph({ site }: { site: PublicSiteInfo }) {
     retry: false,
   });
 
-  const data = site.postSlugs && (error || isFetching) ? undefined : graph;
+  const { error, isLoading } = graphQuery;
+  const data = confirmedData(site, graphQuery);
   const view = useMemo(
     () =>
       data
@@ -92,7 +94,7 @@ export function PublicGraph({ site }: { site: PublicSiteInfo }) {
           </div>
         )}
         {isLoading && <div className="pointer-events-auto text-xs text-neutral-400">{t('ui.loading')}</div>}
-        {error && (
+        {error && !data && (
           <div role="alert" className="pointer-events-auto rounded-lg border border-red-300 bg-red-50 px-2.5 py-1.5 text-xs text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
             {t('graph.error')}
           </div>

@@ -173,12 +173,13 @@ describe('embedded notes and public wikilinks (real PG)', () => {
       await s.put('whole.md', '# Whole\n\nIntro line.\n\nSecond paragraph.\n');
       await s.put('sections.md', SECTIONS);
       await s.put('blocks.md', BLOCKS);
+      await s.put('notes.md', '# Notes\n\n## Claim\n\nA claim.[^1] ^claim\n\n## Sources\n\n[^1]: The source.\n[^2]: Another one.\n');
       await s.put('restricted.md', '# Restricted\n\nOnly the granted.\n');
       await s.put('.agent/rules.md', '# Rules\n\nAdmins only.\n');
       await s.put('Folder/Note.md', '# Note\n\n## Head\n\nHead text.\n');
       await s.put('links.md', '# Links\n\nSee [[Folder/Note#Head|alias]], [[Restricted]] and [md](whole.md#whole).\n');
       await storage.scanSpace(s.slug);
-      for (const rel of ['whole.md', 'sections.md', 'blocks.md', 'restricted.md', '.agent/rules.md', 'Folder/Note.md', 'links.md']) ids[rel] = await s.id(rel);
+      for (const rel of ['whole.md', 'sections.md', 'blocks.md', 'notes.md', 'restricted.md', '.agent/rules.md', 'Folder/Note.md', 'links.md']) ids[rel] = await s.id(rel);
       ids.table = (await storage.createPage({ space: s.slug, parentPath: '', title: 'A table', kind: 'table' })).id;
       ids.board = (await storage.createPage({ space: s.slug, parentPath: '', title: 'A board', kind: 'board' })).id;
       await pageAccess.setAccess(owner, (await storage.getEntry(ids['restricted.md']))!, 'restricted', [{ userId: granted.id, role: 'viewer' }]);
@@ -223,6 +224,12 @@ describe('embedded notes and public wikilinks (real PG)', () => {
       expect(await block('^img1')).toBe('![[pic.png]]');
       // a nested list item comes back at the left edge, its children relative to it
       expect(await block('^deep1')).toBe('- deep\n    - deeper');
+    });
+
+    it('a part of a page brings the notes of its footnote marks along', async () => {
+      const part = async (f: string) => (await get(`/api/pages/${ids['notes.md']}/embed?${frag(f)}`, editorAuth)).body.markdown;
+      expect(await part('^claim')).toBe('A claim.[^1]\n\n[^1]: The source.');
+      expect(await part('claim')).toBe('## Claim\n\nA claim.[^1] ^claim\n\n[^1]: The source.');
     });
 
     it('a fragment the page does not have is 404 `fragment not found`', async () => {

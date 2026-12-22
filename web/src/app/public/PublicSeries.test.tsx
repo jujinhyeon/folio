@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import i18next from 'i18next';
 import { MemoryRouter } from 'react-router';
-import type { PageDoc } from '@shared/contracts';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { PageDoc, PublicSiteInfo } from '@shared/contracts';
+import { PublicPageBody } from './PublicPageBody';
 import { PublicPost } from './PublicPost';
 import '../i18n/register';
 
@@ -57,6 +59,19 @@ describe('public series', () => {
     expect(screen.getByRole('list')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Hide list' }));
     expect(screen.queryByRole('list')).toBeNull();
+  });
+
+  it('leaves an ordinary public document its outline', () => {
+    vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
+    const site = { space: 'docs', mode: 'path', instanceUrl: 'https://folio.example.com', lang: 'en' } as PublicSiteInfo;
+    const page: PageDoc = {
+      id: 'two', space: 'docs', path: 'course/two.md', kind: 'doc', title: 'Lesson two', order: 0, status: 'published', updatedAt: '2026-01-01T00:00:00Z',
+      markdown: '# Lesson two\n\n## Setup\n\nText\n\n## Result\n\nText\n', publicSeries: SERIES,
+    };
+    render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><main><PublicPageBody site={site} page={page} /></main></MemoryRouter></QueryClientProvider>);
+    expect(screen.getByRole('navigation', { name: 'Series' })).toBeTruthy();
+    expect(within(screen.getByTestId('reading-toc')).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Setup', 'Result']);
+    vi.unstubAllGlobals();
   });
 
   it('has no link before the first page or after the last', () => {

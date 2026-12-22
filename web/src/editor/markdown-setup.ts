@@ -17,6 +17,7 @@ import { modClickOpensLinks } from './link-open';
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
 import { copyLineDown, defaultKeymap } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { FolioFootnoteDefinition } from './footnote-syntax';
 import { FolioHighlight } from './highlight-syntax';
 import { FolioUnderline } from './underline-syntax';
 import { FolioStatus } from './status-syntax';
@@ -84,7 +85,7 @@ const CODE_SYNTAX_COLOR: Record<CodeSyntaxRole, string> = {
 };
 
 /** The Lezer extensions of the editor's markdown parser, in one list so tests parse with exactly what the editor does. */
-export const FOLIO_MARKDOWN_EXTENSIONS: MarkdownConfig[] = [FolioHighlight, FolioUnderline, FolioStatus, FolioWikilink, FolioMention, FolioPagetree, noSetextHeadings];
+export const FOLIO_MARKDOWN_EXTENSIONS: MarkdownConfig[] = [FolioHighlight, FolioUnderline, FolioStatus, FolioWikilink, FolioMention, FolioPagetree, FolioFootnoteDefinition, noSetextHeadings];
 
 const folioHighlight = HighlightStyle.define([
   { tag: t.heading1, fontSize: '1.9rem', fontWeight: '650', lineHeight: '1.3', letterSpacing: '-0.01em' },
@@ -213,7 +214,20 @@ export function markdownEditorExtensions(): Extension {
     // merely STARTS with a URL, refuses a selection with formatting in it and
     // writes a `)` into the target unescaped. `pasteLinkOverSelection` below
     // does the same job by the rules in format.ts, shared with table cells.
-    markdown({ base: markdownLanguage, codeLanguages: languages, extensions: FOLIO_MARKDOWN_EXTENSIONS, pasteURLAsLink: false }),
+    markdown({
+      base: markdownLanguage,
+      // The rule of `codeLanguage` (markdown/codeBlocks.ts): a name that contains a known one counts, but `text` is no `tex`.
+      codeLanguages: info => {
+        const fence = info.toLowerCase();
+        return languages.find(language => language.alias.includes(fence)) ?? languages.find(language => language.name !== 'LaTeX'
+          && language.alias.some(known => {
+            const at = fence.indexOf(known);
+            return at > -1 && (known.length > 2 || !(/\w/.test(fence[at - 1]) || /\w/.test(fence[at + known.length])));
+          })) ?? null;
+      },
+      extensions: FOLIO_MARKDOWN_EXTENSIONS,
+      pasteURLAsLink: false,
+    }),
     syntaxHighlighting(folioHighlight),
     folioTheme,
     EditorView.lineWrapping,

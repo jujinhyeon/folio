@@ -188,6 +188,30 @@ describe('WS /collab share-token auth (round 8, real http server + real WS clien
     }
   });
 
+  it('binds an attachment that a signed-in editor puts into a table link cell', async () => {
+    const { putAsset } = await import('./assets.js');
+    const { query } = await import('./db/pool.js');
+    const owner = await authStore.createUser({ email: 'table-paste@example.com', name: 'Owner', passwordHash: 'x', isAdmin: false });
+    const space = await storage.createSpace('Table paste', owner.id);
+    await authStore.setMembership(space.slug, owner.id, 'editor');
+    const donor = await storage.createPage({ space: space.slug, parentPath: '', title: 'Source page', kind: 'doc' });
+    const file = await putAsset(Buffer.from('Cell file'), { filename: 'cell.txt', mime: 'text/plain' }, owner.id, donor.id);
+    const table = await storage.createPage({ space: space.slug, parentPath: '', title: 'Files', kind: 'table', columns: [{ id: 'file', name: 'File', type: 'link' }] });
+    await storage.writeTableDoc(table.id, { ...(await storage.readFreshTableDoc(table.id)), rows: [{ id: 'r1', values: { file: '' } }] });
+    const editor = connectAuthedShareClient(port, table.id, '', (await authStore.createSession(owner.id)).token);
+    try {
+      await waitSynced(editor.provider);
+      editor.doc.getArray<Y.Map<unknown>>('rows').get(0).set('file', file.url);
+      const grants = () => query<{ sha256: string }>('SELECT sha256 FROM asset_page_grants WHERE page_id = $1', [table.id]);
+      await pollUntil(async () => (await grants()).length > 0);
+      expect(await grants()).toEqual([{ sha256: file.sha256 }]);
+    } finally {
+      editor.provider.destroy();
+      editor.doc.destroy();
+      await deleteTestSpace(space.slug);
+    }
+  });
+
   it('stops an open public reader before the next private edit', async () => {
     const owner = await authStore.createUser({ email: 'unpublish-room@example.com', name: 'Owner', passwordHash: 'x', isAdmin: false });
     const space = await storage.createSpace('Unpublish room', owner.id);

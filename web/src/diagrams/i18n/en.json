@@ -4,7 +4,12 @@
     "errorTitle": "Diagram failed to render",
     "staleVersion": "A new version of Folio is available — please reload the page (⌘R)",
     "copySource": "Copy diagram source",
-    "copied": "Copied"
+    "copied": "Copied",
+    "fullscreen": "Open full screen",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "fit": "Fit the diagram",
+    "close": "Close"
   },
   "board": {
     "loading": "Loading board…",

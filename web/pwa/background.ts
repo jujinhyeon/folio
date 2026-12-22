@@ -8,10 +8,19 @@ interface WorkerEvent {
   waitUntil(promise: Promise<unknown>): void;
 }
 
+interface AppWindow {
+  focused: boolean;
+  visibilityState: string;
+  focus(): Promise<unknown>;
+}
+
 const worker = self as unknown as {
   addEventListener(name: string, fn: (event: WorkerEvent) => void): void;
   registration: ServiceWorkerRegistration;
-  clients: { openWindow(path: string): Promise<unknown> };
+  clients: {
+    matchAll(options: { type: 'window'; includeUncontrolled: boolean }): Promise<AppWindow[]>;
+    openWindow(path: string): Promise<unknown>;
+  };
 };
 
 worker.addEventListener('sync', (event) => {
@@ -32,5 +41,9 @@ worker.addEventListener('push', (event) => {
 });
 worker.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  event.waitUntil(worker.clients.openWindow('/'));
+  event.waitUntil(worker.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
+    // Focus without navigating: the window can hold unsaved work.
+    const open = windows.find((client) => client.focused) ?? windows.find((client) => client.visibilityState === 'visible') ?? windows[0];
+    return open ? open.focus() : worker.clients.openWindow('/');
+  }));
 });

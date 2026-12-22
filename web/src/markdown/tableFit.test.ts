@@ -175,6 +175,14 @@ describe('applyTablePinState', () => {
     expect(wrap.querySelectorAll('[data-table-pin]').length).toBe(1);
     expect(wrap.querySelector('[data-table-pin]')!.getAttribute('aria-label')).toBe('unpin');
   });
+
+  it('gives the button the new index of a table that moved down the page', () => {
+    const { container, wrap } = tallTable(50);
+    applyTablePinState(container, new Set(), PINS);
+    wrap.querySelector<HTMLElement>('[data-table-toggle]')!.dataset.tableToggle = '1';
+    applyTablePinState(container, new Set(), PINS);
+    expect(wrap.querySelector<HTMLElement>('[data-table-pin]')!.dataset.tablePin).toBe('1');
+  });
 });
 
 describe('tablePin storage', () => {

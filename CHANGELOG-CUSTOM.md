@@ -4,7 +4,16 @@ The fork now uses `main` for development and upstream merges. It includes upstre
 
 ## Unreleased
 
-- Folio asks the browser to reuse the active app window for captured wiki links. When a document opens in a browser tab, use **Open in Folio** if the browser detects the installed app.
+- **Open in app** is now in the page's **⋯** menu when the browser reports the installed app. It replaces the floating **Open in Folio** button. The app shows the document in its open window and the browser tab stays open; before, Folio closed the tab. Choose **Always open document links in the app** to send new document links straight to the app. If the browser holds the app back, Folio offers a button.
+- Footnote marks show as raised numbers in the editor and in table cells, as they do in Reading, and the notes start with the same numbers. Before, the editor showed the Markdown (`[^1]`). An indented second paragraph of a note is no longer drawn as code.
+- Open a Mermaid diagram in full screen from the editor or a page you read. Zoom with the wheel, a pinch or the buttons, and drag to move.
+- Reading numbers footnotes across the whole page and lists them once at its end. Before, marks and notes on different sides of a Mermaid diagram, a base, a page tree or a form showed as Markdown. An embedded section brings its notes along, and code in a footnote card can be copied.
+- Moving, adding or removing an item renumbers its ordered list. Remote edits keep your block selection and an open block menu. Shift+Enter breaks, page title edits, synced paragraphs and dragging a child out of its parent also behave as described.
+- Offline copies survive a proxy error during a redeploy. A draft written while an earlier one uploads no longer conflicts with it. Stored attachments are checked without another download.
+- An imported file or shared text keeps the title that the import dialog shows. Selecting a notification brings the open window to the front. Turn notifications on again if the server's push keys were replaced.
+- Attachments added through MCP, a table cell or an accepted proposal open for readers of the page if the author could read them. They also return when Git restores a deleted page without its own access restriction.
+- Blog dates keep their UTC offset when edited in the properties panel. An article that waits for a taken address is published when the address becomes free, also during this upgrade. A restored blog space keeps its article addresses and first publication dates. Public bases show the cover images of public pages. Moving a large folder is faster.
+- Public pages stay on screen while Folio checks them again after a tab change. With automatic single sign-on, no tab signs in again by itself after an explicit sign-out.
 - Offline documents now expire while open. If you lose edit access but can still read the page, copy your unsaved text before leaving the reader.
 
 - Live editing now aligns block controls with the first line of text. Use **+** to find and insert a block on an empty line or below a top-level block. Headings, lists, quotes and callouts have clearer spacing. The slash menu groups basic blocks first. The formatting bar leaves a gap beside the selection and prefers the space below the last paragraph.

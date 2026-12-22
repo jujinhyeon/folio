@@ -131,9 +131,10 @@ export function applyTablePinState(
       button = document.createElement('button');
       button.type = 'button';
       button.className = 'folio-table-pin';
-      button.dataset.tablePin = String(index);
       wrap.appendChild(button);
     }
+    // A live page keeps the button while a table added above changes the index.
+    button.dataset.tablePin = String(index);
     const label = isPinned ? labels.unpin : labels.pin;
     button.setAttribute('aria-label', label);
     button.setAttribute('aria-pressed', String(isPinned));

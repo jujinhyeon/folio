@@ -137,6 +137,26 @@ describe('PropertiesPanel', () => {
     expect(second.properties).toMatchObject({ title: 'Roadmap v2', done: true });
   });
 
+  it('keeps the UTC offset of a publication date and leaves an ordinary date without one', async () => {
+    const calls = stubNetwork({
+      ...BASE, properties: { date: '2026-10-14T09:30:00+09:00', due: '2026-10-14' }, types: { date: 'datetime', due: 'date' }, offsetDates: ['date'],
+    });
+    renderPanel();
+    await openPanel();
+    const field = (key: string) => within(screen.getByRole('group', { name: key })).getByLabelText(key) as HTMLInputElement;
+    expect(field('date').value).toBe('2026-10-14T09:30');
+    fireEvent.focus(field('date'));
+    fireEvent.change(field('date'), { target: { value: '2026-10-15T09:30' } });
+    fireEvent.blur(field('date'));
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1));
+    expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ properties: { date: '2026-10-15T09:30:00+09:00', due: '2026-10-14' } });
+    fireEvent.focus(field('due'));
+    fireEvent.change(field('due'), { target: { value: '2026-10-20' } });
+    fireEvent.blur(field('due'));
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2));
+    expect(calls.filter((c) => c.method === 'PUT')[1].body).toMatchObject({ properties: { due: '2026-10-20' } });
+  });
+
   it('Esc puts the old value back and sends nothing; tag chips are normalized when added', async () => {
     const calls = stubNetwork(BASE);
     renderPanel();

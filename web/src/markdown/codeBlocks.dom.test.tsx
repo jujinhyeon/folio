@@ -3,6 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { Markdown } from './index';
+import { ensureSyntaxTree } from '@codemirror/language';
+import { languages } from '@codemirror/language-data';
+import { EditorState } from '@codemirror/state';
+import { codeLanguage } from './codeBlocks';
+import { markdownEditorExtensions } from '../editor/markdown-setup';
 import { rangesInRendered } from '../editor/comment-reading';
 import en from './i18n/en.json';
 
@@ -50,6 +55,30 @@ describe('code blocks in the reading view', () => {
     expect(known.textContent).toBe(`${SOURCE}\n`);
     expect(unknown.children).toHaveLength(0);
     expect(bare.children).toHaveLength(0);
+  });
+
+  it.each(['text', 'plaintext', 'context'])('takes a `%s` block for no LaTeX', async (name) => {
+    const source = 'Done 50% (the rest next week)\nPrice $100';
+    const { container } = renderMarkdown(`\`\`\`${name}\n${source}\n\`\`\`\n\n\`\`\`jsonc\n{ "a": 1 }\n\`\`\`\n`);
+    const [plain, known] = Array.from(container.querySelectorAll('pre > code'));
+    await waitFor(() => expect(known.children.length).toBeGreaterThan(0));
+    expect(plain.children).toHaveLength(0);
+  });
+
+  it('finds the same language for a fence name as Live edit', () => {
+    const editorLanguage = (name: string) => {
+      const loads = languages.map(language => vi.spyOn(language, 'load').mockReturnValue(new Promise(() => {})));
+      const support = languages.map(language => language.support);
+      for (const language of languages) language.support = undefined;
+      const state = EditorState.create({ doc: `\`\`\`${name}\nx\n\`\`\``, extensions: markdownEditorExtensions() });
+      ensureSyntaxTree(state, state.doc.length, 5000);
+      const found = languages.find((_, i) => loads[i].mock.calls.length > 0)?.name ?? null;
+      languages.forEach((language, i) => { language.support = support[i]; loads[i].mockRestore(); });
+      return found;
+    };
+    for (const name of ['text', 'context', 'latex', 'tex', 'js', 'python3', 'TS', 'jsonc', 'sh', 'yml', 'c++', '{r}', '{.js}', 'x-r', 'nosuchlanguage']) {
+      expect(editorLanguage(name), name).toBe(codeLanguage(name)?.name ?? null);
+    }
   });
 
   it('adds no copy button when the caller turns it off, and still colours the code', async () => {

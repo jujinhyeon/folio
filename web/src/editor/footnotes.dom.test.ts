@@ -1,21 +1,24 @@
 // @vitest-environment jsdom
 import { EditorState, type Extension } from '@codemirror/state';
+import { deleteCharBackward } from '@codemirror/commands';
 import { Decoration, EditorView, WidgetType } from '@codemirror/view';
 import { afterEach, expect, it, vi } from 'vitest';
 import { markdownEditorExtensions } from './markdown-setup';
 import { livePreview, livePreviewConfig } from './live-preview';
+import { footnoteDefinition } from './footnotes';
 import { attachFootnotePopovers } from '../markdown/footnotePopover';
+import { renderMarkdownToHtml } from '../markdown/pipeline';
 
 Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
 Range.prototype.getBoundingClientRect ??= () => new DOMRect();
 
 const views: EditorView[] = [];
 
-function mount(doc: string, extra: Extension[] = []) {
+function mount(doc: string, extra: Extension[] = [], live = true) {
   const view = new EditorView({
     state: EditorState.create({
       doc,
-      extensions: [markdownEditorExtensions(), livePreview, livePreviewConfig(true, { pageId: 'HOST', pagePath: 'notes/one.md', space: 'eng', navigate: vi.fn() }), extra],
+      extensions: [markdownEditorExtensions(), livePreview, livePreviewConfig(live, { pageId: 'HOST', pagePath: 'notes/one.md', space: 'eng', navigate: vi.fn() }), extra],
     }),
     parent: document.body,
   });
@@ -40,6 +43,11 @@ const frames = async () => {
   for (let i = 0; i < 2; i++) await new Promise((done) => requestAnimationFrame(done));
 };
 const click = () => new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+/** The marks of closed cells are drawn in an animation frame, once the grid is in. */
+async function cellMark(view: EditorView): Promise<HTMLElement> {
+  await frames();
+  return view.contentDOM.querySelector<HTMLElement>('td .cm-md-cell-footnote')!;
+}
 const point = (target: Element, at: PointerEventInit = {}) =>
   target.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse', ...at }));
 
@@ -52,12 +60,40 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it('highlights only the footnote marks that have a note, outside code', () => {
+it('draws the footnote marks that have a note as numbers in the order of the marks, outside code', () => {
   const view = mount('A claim.[^1] Missing.[^x] Code `[^1]`. Cited.[^src]\n\n[^src]: https://example.com/a\n\n[^1]: The **first** note.');
   const marks = Array.from(view.contentDOM.querySelectorAll('.cm-footnote-ref'), (mark) => mark.textContent);
-  expect(marks).toEqual(['[^1]', '[^src]']);
+  expect(marks).toEqual(['1', '2']);
+  expect(view.contentDOM.querySelector('.cm-line')!.textContent).toBe('A claim.1 Missing.[^x] Code [^1]. Cited.2');
+  // The label of a note is its number.
+  expect(Array.from(view.contentDOM.querySelectorAll('.cm-footnote-label'), (label) => label.textContent)).toEqual(['2.', '1.']);
   // A note that is one address is a note, not the address of a link.
   expect(view.contentDOM.querySelector('.cm-line')!.querySelector('a')).toBeNull();
+});
+
+it.each([
+  ['a comment', '<!-- [^b] -->\n\nx[^a] y[^b]'],
+  ['a code block of a list', '- item\n\n  ```\n  [^b]\n  ```\n\nx[^a] y[^b]'],
+  ['a code block of a quote', '> ```\n> [^b]\n> ```\n\nx[^a] y[^b]'],
+  ['indented code', 'Text.\n\n    [^b]\n\nx[^a] y[^b]'],
+  ['the address of a link', '[link](https://example.com/[^b])\n\nx[^a] y[^b]'],
+  ['code over two lines', 'Text `one\n[^b] two`.\n\nx[^a] y[^b]'],
+])('gives no number to a mark in %s, as reading does', (_where, text) => {
+  const source = text + '\n\n[^a]: Note a.\n\n[^b]: Note b.\n';
+  const view = mount(source);
+  expect(Array.from(view.contentDOM.querySelectorAll<HTMLElement>('.cm-footnote-ref'), (mark) => mark.dataset.footnote + mark.textContent)).toEqual(['A1', 'B2']);
+  const read = document.createElement('div');
+  read.innerHTML = renderMarkdownToHtml(source, { space: 'eng', pagePath: 'notes/one.md' });
+  expect(Array.from(read.querySelectorAll('[data-footnote-ref]'), (mark) => mark.textContent)).toEqual(['1', '2']);
+});
+
+it.each([
+  ['a quote', '> Quote.\n>\n> [^q]: First\n> line.\n>\n>     Second.'],
+  ['a list item', '- [^q]: First\n  line.\n\n      Second.'],
+])('finds a note inside %s', (_where, note) => {
+  const view = mount('x[^q] y[^a]\n\n' + note + '\n\nAfter.\n\n[^a]: Note a.\n');
+  expect(Array.from(view.contentDOM.querySelectorAll('.cm-footnote-ref'), (mark) => mark.textContent)).toEqual(['1', '2']);
+  expect(footnoteDefinition(view.state.doc, 'q')).toBe('First\nline.\n\nSecond.');
 });
 
 it('shows the note of a clicked mark at once and closes it on Escape', () => {
@@ -69,47 +105,61 @@ it('shows the note of a clicked mark at once and closes it on Escape', () => {
   expect(card()).toBeNull();
 });
 
-it('shows the note of a mark in a closed table cell instead of opening the cell', () => {
-  const view = mount('Intro\n\n| A |\n| --- |\n| Cell[^1] |\n\n[^1]: The note of a cell.');
-  const label = view.contentDOM.querySelector<HTMLElement>('td .cm-md-cell-text')!;
-  expect(label.textContent).toBe('Cell[^1]');
-  vi.spyOn(Range.prototype, 'getClientRects').mockImplementation(function (this: Range) {
-    const hit = this.toString() === '[^1]';
-    return (hit ? [new DOMRect(40, 0, 30, 20)] : []) as unknown as DOMRectList;
-  });
-  const at = { bubbles: true, cancelable: true, button: 0, clientX: 50, clientY: 10 };
-  const press = new MouseEvent('mousedown', at);
-  label.dispatchEvent(press);
+it('keeps the markdown of a mark being typed, and draws its number once the caret leaves', () => {
+  const view = mount('A claim.[^] End.\n\n[^1]: The note.');
+  view.dispatch({ changes: { from: 10, insert: '1' }, selection: { anchor: 11 }, userEvent: 'input.type' });
+  expect(view.contentDOM.querySelector('.cm-line')!.textContent).toBe('A claim.[^1] End.');
+  view.dispatch({ selection: { anchor: 12 } });
+  expect(view.contentDOM.querySelector('.cm-line')!.textContent).toBe('A claim.1 End.');
+});
+
+it('takes the number of a mark as one step for the caret and one Backspace', () => {
+  const view = mount('A claim.[^1] End.\n\n[^1]: The note.');
+  view.dispatch({ selection: { anchor: 12 } });
+  expect(deleteCharBackward(view)).toBe(true);
+  expect(view.state.doc.line(1).text).toBe('A claim. End.');
+});
+
+it('shows the markdown of the marks in source mode', () => {
+  const view = mount('A claim.[^1]\n\n[^1]: The note.', [], false);
+  expect(Array.from(view.contentDOM.querySelectorAll('.cm-line'), (line) => line.textContent)).toEqual(['A claim.[^1]', '', '[^1]: The note.']);
+  expect(view.contentDOM.querySelector('.cm-footnote-ref')?.textContent).toBe('[^1]');
+});
+
+it('shows the note of a mark in a closed table cell instead of opening the cell', async () => {
+  const view = mount('Intro.[^2]\n\n| A |\n| --- |\n| Cell[^1] and `[^1]` |\n\n[^1]: The note of a cell.\n[^2]: Another.');
+  const mark = await cellMark(view);
+  // Drawn as its number; the text of the cell stays, so that a press in it finds its place in the source.
+  expect(mark.dataset.number).toBe('2');
+  expect(view.contentDOM.querySelectorAll('td .cm-md-cell-footnote')).toHaveLength(1);
+  expect(mark.closest('.cm-md-cell-text')?.textContent).toBe('Cell[^1] and [^1]');
+  const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
+  mark.dispatchEvent(press);
   expect(press.defaultPrevented).toBe(true);
   expect(view.contentDOM.querySelector('.cm-md-cellinput')).toBeNull();
-  label.dispatchEvent(new MouseEvent('click', at));
+  mark.dispatchEvent(click());
   expect(card()?.textContent?.trim()).toBe('The note of a cell.');
 });
 
-it('opens a closed cell where it is pressed beside a footnote mark', () => {
-  const view = mount('Intro\n\n| A |\n| --- |\n| Cell[^1] |\n\n[^1]: The note of a cell.');
-  const label = view.contentDOM.querySelector<HTMLElement>('td .cm-md-cell-text')!;
-  vi.spyOn(Range.prototype, 'getClientRects').mockImplementation(function (this: Range) {
-    return (this.toString() === '[^1]' ? [new DOMRect(40, 0, 30, 20)] : []) as unknown as DOMRectList;
-  });
-  label.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, clientX: 5, clientY: 10 }));
-  expect(view.contentDOM.querySelector('.cm-md-cellinput')).not.toBeNull();
-  expect(card()).toBeNull();
+it('brings the number in a closed cell up to date, and shows the markdown once its note is gone', async () => {
+  const view = mount('Intro.\n\n| A |\n| --- |\n| Cell[^1] |\n\n[^1]: The note of a cell.\n[^2]: Another.');
+  expect((await cellMark(view)).dataset.number).toBe('1');
+  view.dispatch({ changes: { from: 6, insert: '[^2]' } });
+  expect((await cellMark(view)).dataset.number).toBe('2');
+  view.dispatch({ changes: { from: view.state.doc.toString().indexOf('[^1]: '), to: view.state.doc.toString().indexOf('[^2]: ') } });
+  expect(await cellMark(view)).toBeNull();
+  expect(view.contentDOM.querySelector('td .cm-md-cell-text')?.textContent).toBe('Cell[^1]');
 });
 
-it('leaves a press on a footnote mark in an open cell to the cell', () => {
+it('opens a closed cell with its markdown where it is pressed beside a footnote mark', async () => {
   const view = mount('Intro\n\n| A |\n| --- |\n| Cell[^1] |\n\n[^1]: The note of a cell.');
+  await cellMark(view);
   view.contentDOM.querySelector<HTMLElement>('td .cm-md-cell-text')!
     .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, clientX: 5, clientY: 10 }));
-  const label = view.contentDOM.querySelector<HTMLElement>('.cm-md-cellinput .cm-md-cell-text')!;
-  vi.spyOn(Range.prototype, 'getClientRects').mockImplementation(function (this: Range) {
-    return (this.toString() === '[^1]' ? [new DOMRect(40, 0, 30, 20)] : []) as unknown as DOMRectList;
-  });
-  const at = { bubbles: true, cancelable: true, button: 0, clientX: 50, clientY: 10 };
-  const press = new MouseEvent('mousedown', at);
-  label.dispatchEvent(press);
-  expect(press.defaultPrevented).toBe(false);
-  label.dispatchEvent(new MouseEvent('click', at));
+  await frames();
+  const open = view.contentDOM.querySelector('.cm-md-cellinput');
+  expect(open?.textContent).toBe('Cell[^1]');
+  expect(open?.querySelector('.cm-md-cell-footnote')).toBeNull();
   expect(card()).toBeNull();
 });
 
@@ -129,7 +179,7 @@ it('keeps the note open on an edit elsewhere when something drawn inside the mar
     }
   }
   const caret = EditorView.decorations.of(Decoration.set([Decoration.widget({ widget: new Caret(), side: 1 }).range(10)]));
-  const view = mount('A claim.[^1] Tail.\n\n[^1]: The note.', [caret]);
+  const view = mount('A claim.[^1] Tail.\n\n[^1]: The note.', [caret], false);
   const parts = view.contentDOM.querySelectorAll('.cm-footnote-ref');
   expect(parts.length).toBe(2);
   parts[1].dispatchEvent(click());
@@ -174,17 +224,14 @@ it('opens the note of a mark the pointer rests on, and closes it once the pointe
   expect(card()).toBeNull();
 });
 
-it('opens the note of a mark in a closed cell the pointer rests on', () => {
+it('opens the note of a mark in a closed cell the pointer rests on', async () => {
   const view = mount('Intro\n\n| A |\n| --- |\n| Cell[^1] |\n\n[^1]: The note of a cell.');
+  const mark = await cellMark(view);
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  const label = view.contentDOM.querySelector<HTMLElement>('td .cm-md-cell-text')!;
-  vi.spyOn(Range.prototype, 'getClientRects').mockImplementation(function (this: Range) {
-    return (this.toString() === '[^1]' ? [new DOMRect(40, 0, 30, 20)] : []) as unknown as DOMRectList;
-  });
-  point(label, { clientX: 5, clientY: 10 });
+  point(mark.closest('.cm-md-cell-text')!);
   vi.advanceTimersByTime(1000);
   expect(card()).toBeNull();
-  point(label, { clientX: 50, clientY: 10 });
+  point(mark);
   vi.advanceTimersByTime(300);
   expect(card()?.textContent?.trim()).toBe('The note of a cell.');
 });
@@ -259,7 +306,7 @@ it('keeps the note the pointer opened when the other part of a split mark is cli
     }
   }
   const caret = EditorView.decorations.of(Decoration.set([Decoration.widget({ widget: new Caret(), side: 1 }).range(10)]));
-  const view = mount('A claim.[^1] Tail.\n\n[^1]: The note.', [caret]);
+  const view = mount('A claim.[^1] Tail.\n\n[^1]: The note.', [caret], false);
   const parts = view.contentDOM.querySelectorAll<HTMLElement>('.cm-footnote-ref');
   expect(parts.length).toBe(2);
   vi.spyOn(parts[0], 'getBoundingClientRect').mockReturnValue(new DOMRect(40, 100, 10, 20));
@@ -277,16 +324,13 @@ it('keeps the note the pointer opened when the other part of a split mark is cli
   expect(card()).toBe(hovered);
 });
 
-it('opens no note for a mark of a cell that was drawn anew while the pointer rested on it', () => {
+it('opens no note for a mark of a cell that was drawn anew while the pointer rested on it', async () => {
   const view = mount('Intro\n\n| A |\n| --- |\n| Cell[^1] |\n\n[^1]: The note of a cell.');
-  vi.spyOn(Range.prototype, 'getClientRects').mockImplementation(function (this: Range) {
-    return (this.toString() === '[^1]' ? [new DOMRect(40, 0, 30, 20)] : []) as unknown as DOMRectList;
-  });
+  const mark = await cellMark(view);
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  const label = view.contentDOM.querySelector<HTMLElement>('td .cm-md-cell-text')!;
-  point(label, { clientX: 50, clientY: 10 });
+  point(mark);
   view.dispatch({ changes: { from: view.state.doc.toString().indexOf('Cell'), insert: 'X' } });
-  expect(label.isConnected).toBe(false);
+  expect(mark.isConnected).toBe(false);
   vi.advanceTimersByTime(300);
   expect(card()).toBeNull();
 });
@@ -385,23 +429,20 @@ it('opens no note after Escape for the mark the pointer rests on while someone e
 
 it.each([['its cell', 'Cell'], ['another cell of its table', 'Head']])(
   'opens no note after Escape for the mark of a closed cell while someone else writes in %s',
-  (_, before) => {
+  async (_, before) => {
     const view = mount('Intro\n\n| Head |\n| --- |\n| Cell[^1] |\n\n[^1]: The note of a cell.');
-    vi.spyOn(Range.prototype, 'getClientRects').mockImplementation(function (this: Range) {
-      return (this.toString() === '[^1]' ? [new DOMRect(40, 0, 30, 20)] : []) as unknown as DOMRectList;
-    });
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const rest = () => point(view.contentDOM.querySelector('td .cm-md-cell-text')!, { clientX: 50, clientY: 10 });
-    rest();
+    const rest = async () => point(await cellMark(view));
+    await rest();
     vi.advanceTimersByTime(300);
     expect(card()).not.toBeNull();
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     view.dispatch({ changes: { from: view.state.doc.toString().indexOf(before), insert: 'X' } });
-    rest();
+    await rest();
     vi.advanceTimersByTime(1000);
     expect(card()).toBeNull();
     point(view.contentDOM.querySelector('.cm-line')!);
-    rest();
+    await rest();
     vi.advanceTimersByTime(300);
     expect(card()?.textContent?.trim()).toBe('The note of a cell.');
   },
@@ -420,28 +461,20 @@ it('opens the note of the mark that takes the place of the one dismissed with Es
   expect(card()?.textContent?.trim()).toBe('The second note.');
 });
 
-it('closes the note of a closed cell, and ends the wait for it, when the mark scrolls away inside the cell the pointer rests on', () => {
-  const view = mount('Intro\n\n| A |\n| --- |\n| A long cell[^1] |\n\n[^1]: The note of a cell.');
-  let top = 0;
-  vi.spyOn(Range.prototype, 'getClientRects').mockImplementation(function (this: Range) {
-    return (this.toString() === '[^1]' ? [new DOMRect(40, top, 30, 20)] : []) as unknown as DOMRectList;
-  });
-  vi.spyOn(Range.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(40, top, 30, 20));
-  const label = view.contentDOM.querySelector('td .cm-md-cell-text')!;
-  document.elementFromPoint = () => label;
+it('closes the note of a closed cell, and ends the wait for it, when the mark scrolls away inside the cell the pointer rests on', async () => {
+  const { move, scrollTo } = await longCell();
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  point(label, { clientX: 50, clientY: 10 });
+  move();
   vi.advanceTimersByTime(100);
   // The pointer stays on the text of the cell, so the browser sends no pointer event.
-  top = 40;
-  document.dispatchEvent(new Event('scroll'));
+  scrollTo(40);
   vi.advanceTimersByTime(1000);
   expect(card()).toBeNull();
-  point(label, { clientX: 50, clientY: 50 });
+  scrollTo(0);
+  move();
   vi.advanceTimersByTime(300);
   expect(card()?.textContent?.trim()).toBe('The note of a cell.');
-  top = 80;
-  document.dispatchEvent(new Event('scroll'));
+  scrollTo(80);
   vi.advanceTimersByTime(300);
   expect(card()).toBeNull();
 });
@@ -516,41 +549,42 @@ it('moves the note of a page drawn inside the editor with its mark on an edit of
   expect(card()).toBeNull();
 });
 
-/** A closed cell whose mark can move while the pointer stays at one place on the text of the cell. */
-function longCell() {
+/** A closed cell whose mark can move while the pointer stays at one place, which is on the text of the cell then. */
+async function longCell() {
   const view = mount('Intro.\n\n| A |\n| --- |\n| A long cell[^1] |\n\n[^1]: The note of a cell.');
-  const box = { top: 0 };
-  vi.spyOn(Range.prototype, 'getClientRects').mockImplementation(function (this: Range) {
-    return (this.toString() === '[^1]' ? [new DOMRect(40, box.top, 30, 20)] : []) as unknown as DOMRectList;
+  await cellMark(view);
+  let top = 0;
+  const mark = () => view.contentDOM.querySelector<HTMLElement>('td .cm-md-cell-footnote')!;
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return this.matches('.cm-md-cell-footnote') ? new DOMRect(40, top, 30, 20) : new DOMRect();
   });
-  vi.spyOn(Range.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(40, box.top, 30, 20));
-  const label = () => view.contentDOM.querySelector('td .cm-md-cell-text')!;
-  document.elementFromPoint = () => label();
+  const under = () => (top === 0 ? mark() : mark().closest('.cm-md-cell-text')!);
+  document.elementFromPoint = under;
   return {
     view,
-    move: (dx = 0) => point(label(), { clientX: 50 + dx, clientY: 10 }),
-    scrollTo(top: number) {
-      box.top = top;
+    move: () => point(under(), { clientX: 50, clientY: 10 }),
+    scrollTo(to: number) {
+      top = to;
       document.dispatchEvent(new Event('scroll'));
     },
-    shiftTo(top: number) { box.top = top; },
+    shiftTo(to: number) { top = to; },
   };
 }
 
-it('opens no note after Escape for the mark of a closed cell that scrolled under the pointer', () => {
-  const { move, scrollTo, shiftTo } = longCell();
+it('opens no note after Escape for the mark of a closed cell that scrolled under the pointer', async () => {
+  const { move, scrollTo, shiftTo } = await longCell();
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   shiftTo(40);
   move();
   scrollTo(0);
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-  move(1);
+  move();
   vi.advanceTimersByTime(1000);
   expect(card()).toBeNull();
 });
 
-it('keeps the note of a closed cell open when its mark scrolls away from the pointer and back in time', () => {
-  const { move, scrollTo } = longCell();
+it('keeps the note of a closed cell open when its mark scrolls away from the pointer and back in time', async () => {
+  const { move, scrollTo } = await longCell();
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   move();
   vi.advanceTimersByTime(300);
@@ -564,7 +598,7 @@ it('keeps the note of a closed cell open when its mark scrolls away from the poi
 it.each([['the note is open', 300], ['the pointer waits', 100]])(
   'shows no note of a closed cell once an edit of someone else moved its mark from under the pointer, while %s',
   async (_, before) => {
-    const { view, move, shiftTo } = longCell();
+    const { view, move, shiftTo } = await longCell();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     move();
     vi.advanceTimersByTime(before);

@@ -65,6 +65,15 @@ describe('offline reading access', () => {
     expect(store.clearOfflineReaderAccount).not.toHaveBeenCalled();
   });
 
+  it('removes a copy only when the refusal comes from Folio and not from a proxy in front of it', async () => {
+    vi.mocked(store.listOfflineDocumentIds).mockResolvedValue(['proxy', 'folio']);
+    vi.stubGlobal('fetch', async (url: string) => new Response(null, {
+      status: 404, headers: url.includes('/folio/') ? { 'x-folio-offline-account': account } : {},
+    }));
+    await verifyOfflineDocuments(account, new AbortController().signal);
+    expect(vi.mocked(store.removeOfflineDocument).mock.calls).toEqual([[account, 'folio']]);
+  });
+
   it('retries missing periodic registration after a saved document regains access', async () => {
     const register = vi.fn();
     const getTags = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce(['folio-refresh']);

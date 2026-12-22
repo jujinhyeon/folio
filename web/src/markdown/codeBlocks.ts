@@ -27,6 +27,16 @@ function ownCodeBlocks(root: HTMLElement): HTMLPreElement[] {
   return Array.from(root.querySelectorAll<HTMLPreElement>('.folio-md-segment pre')).filter(pre => pre.closest(owner) === root);
 }
 
+/**
+ * The language of a fence's name. `matchLanguageName` also accepts a name that contains a known one (`jsonc`,
+ * `python3`), but `text` and `context` contain `tex`: LaTeX goes by its own names only. Live edit follows the same
+ * rule (editor/markdown-setup.ts).
+ */
+export function codeLanguage(name: string): LanguageDescription | null {
+  return LanguageDescription.matchLanguageName(languages, name, false)
+    ?? LanguageDescription.matchLanguageName(languages.filter(language => language.name !== 'LaTeX'), name);
+}
+
 function fenceLanguage(code: Element): string | null {
   for (const name of Array.from(code.classList)) {
     if (name.startsWith('language-') && name.length > 'language-'.length) return name.slice('language-'.length);
@@ -179,7 +189,7 @@ export async function highlightCodeBlocks(root: HTMLElement): Promise<void> {
     if (code && language) pending.push({ code, language });
   }
   for (const { code, language } of pending) {
-    const description = LanguageDescription.matchLanguageName(languages, language, true);
+    const description = codeLanguage(language);
     if (!description) continue;
     try {
       const support = description.support ?? (await description.load());

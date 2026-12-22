@@ -45,6 +45,7 @@ import { badRequest, conflict, forbidden, notFound } from '../errors.js';
 import * as proposals from '../proposals.js';
 import { canReadTrashedTarget, MemberCache, resolveRestoredAccess } from './access.js';
 import { cleanupEmptyTrashDirs, getTrashRoot } from './paths.js';
+import { restoreBlogHistory } from '../blogPublishing.js';
 import * as propsSidecar from '../propsSidecar.js';
 
 const TRASH_KINDS: TrashKind[] = ['doc', 'board', 'table', 'pdf', 'office', 'form', 'canvas', 'base', 'artifact', 'folder', 'space'];
@@ -790,6 +791,7 @@ async function restoreSpaceItem(actor: User, staleRow: TrashRow): Promise<TrashR
       );
       await storage.setSpaceRootPathCache(slug, rootPath, lightFootprint);
       await restorePublicSettings(slug, snapshot?.publicSettings);
+      await restoreBlogHistory(slug, snapshot?.blog);
       // Light footprint: page ids that lived only in the dropped index rows (paths are unchanged).
       await claimTrashedIds(row, slug, contentRootAbsFor(slug), (oldRel) => oldRel);
       for (const groupRole of snapshot?.groupRoles ?? []) {

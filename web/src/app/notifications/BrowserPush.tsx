@@ -5,6 +5,12 @@ import type { AuthState, BrowserPushConfig } from '@shared/contracts';
 import { api } from '../api';
 import { canRegisterOfflineReader } from '../offline/readerReady';
 
+/** A subscription only receives pushes signed with the key it was made for; the server's key can have been replaced. */
+function usesKey(subscription: PushSubscription, publicKey: string): boolean {
+  const key = subscription.options.applicationServerKey;
+  return !!key && btoa(String.fromCharCode(...new Uint8Array(key))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') === publicKey;
+}
+
 export function BrowserPush() {
   const account = useQueryClient().getQueryData<AuthState>(['auth', 'state'])?.user?.id;
   const { t } = useTranslation('app');
@@ -19,7 +25,7 @@ export function BrowserPush() {
       const registration = await navigator.serviceWorker.getRegistration('/');
       if (!registration?.pushManager) return;
       const subscription = await registration.pushManager.getSubscription();
-      if (active) setConfig({ ...value, subscribed: value.subscribed && !!subscription });
+      if (active) setConfig({ ...value, subscribed: value.subscribed && !!subscription && usesKey(subscription, value.publicKey) });
     }).catch(() => {});
     return () => { active = false; };
   }, [account]);
@@ -37,7 +43,9 @@ export function BrowserPush() {
         await api.removeBrowserPush(owner);
         await existing?.unsubscribe();
       } else {
-        const subscription = existing ?? await registration.pushManager.subscribe({
+        const reusable = existing && usesKey(existing, current.publicKey);
+        if (existing && !reusable) await existing.unsubscribe();
+        const subscription = reusable ? existing : await registration.pushManager.subscribe({
           userVisibleOnly: true, applicationServerKey: current.publicKey,
         });
         const { keys } = subscription.toJSON();

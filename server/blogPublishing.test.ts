@@ -19,6 +19,7 @@ import {
   createPage,
   createSpace,
   deletePage,
+  deleteSpace,
   getEntry,
   getSpaceDir,
   movePage,
@@ -30,7 +31,7 @@ import {
 } from './storage.js';
 import { createUser, setMembership } from './auth/store.js';
 import { restoreTrashItem } from './trash/service.js';
-import { updatePageProperties } from './properties.js';
+import { readPageProperties, updatePageProperties } from './properties.js';
 import { allowDelete, deleteTestSpace, setUpTestSchema } from './db/testSchema.js';
 
 const space = 'journal';
@@ -102,6 +103,48 @@ describe('blog publication policy', () => {
     await page('conflict', 'other.md', 'date: ' + date + '\nslug: renamed');
     expect(await postIssue(space, 'conflict')).toBe('slug-conflict');
     expect(await publicPostSlugs(space)).not.toHaveProperty('conflict');
+  });
+  it('publishes the article that waits for a slug once the other page gives it up', async () => {
+    await page('holder', 'holder.md', 'date: 2999-01-01T00:00:00Z\nslug: news');
+    await page('waiting', 'waiting.md', 'date: ' + date + '\nslug: news');
+    expect(await postIssue(space, 'waiting')).toBe('slug-conflict');
+    await page('holder', 'holder.md', 'date: 2999-01-01T00:00:00Z\nslug: other');
+    expect((await publicPostSlugs(space)).waiting).toBe('news');
+    await page('holder', 'holder.md', 'date: 2999-01-01T00:00:00Z\nslug: plan');
+    await page('early', 'early.md', 'date: ' + date + '\nslug: plan');
+    await query("DELETE FROM pages_index WHERE id='holder'");
+    expect((await publicPostSlugs(space)).early).toBe('plan');
+  });
+  it('recalculates only what a move or a removal can change, once per transaction', async () => {
+    const site = 'recalculation';
+    await query("INSERT INTO spaces(slug,name,visibility) VALUES ($1,$1,'public')", [site]);
+    await configureBlogPublishing(site, []);
+    for (const id of ['r1', 'r2', 'r3', 'r4', 'r5']) {
+      await query("INSERT INTO pages_index(id,space_slug,path,kind,title,blog_fields) VALUES ($1,$2,$3,'doc',$1,$4)", [id, site, 'old/' + id + '.md', fields('date: ' + date)]);
+    }
+    await query('CREATE TABLE recalculated (page_id text)');
+    await query(`CREATE FUNCTION note_recalculation() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN INSERT INTO recalculated VALUES (NEW.page_id); RETURN NULL; END $$`);
+    await query('CREATE TRIGGER note_recalculation AFTER UPDATE ON blog_posts FOR EACH ROW EXECUTE FUNCTION note_recalculation()');
+    const recalculated = async (sql: string) => {
+      await query('DELETE FROM recalculated');
+      await query(sql, [site]);
+      return (await query<{ page_id: string }>('SELECT page_id FROM recalculated ORDER BY page_id')).map((row) => row.page_id);
+    };
+    try {
+      expect(await recalculated("UPDATE pages_index SET path='new/r1.md' WHERE id='r1' AND space_slug=$1")).toEqual(['r1']);
+      expect(await recalculated("DELETE FROM pages_index WHERE id IN ('r1','r2','r3') AND space_slug=$1")).toEqual(['r1', 'r2', 'r3', 'r4', 'r5']);
+      const owner = await queryOne<{ id: string }>("INSERT INTO users(email,name,password_hash,username) VALUES ('mover@example.com','Mover','x','mover') RETURNING id");
+      await query("INSERT INTO pages_index(id,space_slug,path,kind,title,blog_fields) VALUES ('section',$1,'private.md','doc','Section',$2)", [site, fields('')]);
+      await query("INSERT INTO page_access(page_id,owner_id) VALUES ('section',$1)", [owner!.id]);
+      await query("UPDATE pages_index SET path='old.md' WHERE id='section'");
+      expect(await publicPostSlugs(site)).toEqual({});
+      await query("UPDATE pages_index SET path='private.md' WHERE id='section'");
+      expect(await publicPostSlugs(site)).toEqual({ r4: 'r4', r5: 'r5' });
+    } finally {
+      await query('DROP TRIGGER note_recalculation ON blog_posts');
+      await query('DELETE FROM spaces WHERE slug=$1', [site]);
+    }
   });
   it('keeps imported history unknown and exempts only a missing date', async () => {
     await page('import', 'old.md', 'toc: false');
@@ -358,6 +401,112 @@ describe('blog publication policy', () => {
       expect(await findPostBySlug(site, 'article')).toBeUndefined();
       expect(await findPublicMovedPage({ slug: site }, old)).toBeUndefined();
       expect(await getEntry(nav)).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+      await deleteTestSpace(site);
+    }
+  });
+  it('gives an article its light identity back after a revert or an edited rename, and never takes the slug of a live or trashed page', async () => {
+    const owner = await createUser({ name: 'Editor', email: 'light-editor@example.com', passwordHash: 'x', isAdmin: false });
+    const site = (await createSpace('Returning blog articles', owner.id, { starterTemplates: false })).slug;
+    vi.stubEnv('FOLIO_BLOG_SPACE', site);
+    try {
+      await query("UPDATE spaces SET light_footprint=true, visibility='public' WHERE slug=$1", [site]);
+      await setSpaceRootPathCache(site, '', true);
+      await configureBlogPublishing(site, []);
+      const file = (name: string) => path.join(getSpaceDir(site), name);
+      const idAt = async (name: string) => (await queryOne<{ id: string }>('SELECT id FROM pages_index WHERE space_slug=$1 AND path=$2', [site, name]))!.id;
+      const published = async (id: string) => (await queryOne<{ at: Date }>('SELECT first_published_at AS at FROM blog_posts WHERE space_slug=$1 AND page_id=$2', [site, id]))!.at;
+
+      const plain = '---\ndate: ' + date + '\n---\n# Hello\n';
+      await fs.writeFile(file('hello.md'), plain);
+      await scanSpace(site);
+      const hello = (await findPostBySlug(site, 'hello'))!;
+      const first = await published(hello.id);
+      await fs.unlink(file('hello.md'));
+      await scanSpace(site);
+      expect(await findPostBySlug(site, 'hello')).toBeUndefined();
+      await fs.writeFile(file('hello.md'), plain);
+      await scanSpace(site);
+      expect(await findPostBySlug(site, 'hello')).toEqual(hello);
+      expect(await published(hello.id)).toEqual(first);
+
+      const fixed = '---\ndate: ' + date + '\nslug: fixed\n---\n# Fixed\n';
+      await fs.writeFile(file('one.md'), fixed);
+      await scanSpace(site);
+      const one = (await findPostBySlug(site, 'fixed'))!;
+      await fs.unlink(file('one.md'));
+      await fs.writeFile(file('two.md'), fixed + 'More.\n');
+      await scanSpace(site);
+      expect(await idAt('two.md')).toBe(one.id);
+      await fs.unlink(file('two.md'));
+      await scanSpace(site);
+      await fs.writeFile(file('three.md'), fixed + 'Later.\n');
+      await scanSpace(site);
+      expect(await findPostBySlug(site, 'fixed')).toEqual(one);
+
+      await fs.writeFile(file('rival.md'), fixed + 'Rival.\n');
+      await scanSpace(site);
+      expect(await postIssue(site, await idAt('rival.md'))).toBe('slug-conflict');
+      expect(await findPostBySlug(site, 'fixed')).toEqual(one);
+      await deletePage(one.id, owner.id, allowDelete);
+      await fs.writeFile(file('later.md'), fixed + 'Later.\n');
+      await scanSpace(site);
+      expect(await idAt('later.md')).not.toBe(one.id);
+      expect(await postIssue(site, await idAt('later.md'))).toBe('slug-conflict');
+    } finally {
+      vi.unstubAllEnvs();
+      await deleteTestSpace(site);
+    }
+  });
+  it('keeps the addresses and first publication of a blog space through the trash', async () => {
+    const owner = await createUser({ name: 'Admin', email: 'blog-admin@example.com', passwordHash: 'x', isAdmin: true });
+    const site = (await createSpace('Trashed blog', owner.id, { starterTemplates: false })).slug;
+    await setMembership(site, owner.id, 'admin');
+    vi.stubEnv('FOLIO_BLOG_SPACE', site);
+    try {
+      await configureBlogPublishing(site, []);
+      await query("UPDATE spaces SET visibility='public' WHERE slug=$1", [site]);
+      const post = await createPage({ space: site, parentPath: '', title: 'First article', kind: 'doc' });
+      await updatePageProperties(post.id, { properties: { date } }, true);
+      await updatePageProperties(post.id, { properties: { date, slug: 'second' } }, true);
+      await query("INSERT INTO blog_retired_pages(space_slug,page_id,path,source_hash) VALUES ($1,'gone','gone.md','hash')", [site]);
+      const state = async () => ({
+        posts: await query('SELECT page_id, slug, issue, first_published_at, legacy FROM blog_posts WHERE space_slug=$1 ORDER BY page_id', [site]),
+        slugs: await query('SELECT slug, page_id FROM blog_post_slugs WHERE space_slug=$1 ORDER BY slug', [site]),
+        retired: await query('SELECT page_id, path, source_hash FROM blog_retired_pages WHERE space_slug=$1', [site]),
+      });
+      const before = await state();
+      expect(before.slugs).toHaveLength(2);
+      await deleteSpace(site, owner.id);
+      expect(await state()).toEqual({ posts: [], slugs: [], retired: [] });
+      const trash = await queryOne<{ id: string }>("SELECT id FROM trash_items WHERE kind='space' AND space_slug=$1", [site]);
+      await restoreTrashItem(owner, trash!.id, false);
+      expect(await state()).toEqual(before);
+      expect(await findPostBySlug(site, 'first-article')).toEqual({ id: post.id, slug: 'second' });
+    } finally {
+      vi.unstubAllEnvs();
+      await deleteTestSpace(site);
+    }
+  });
+  it('shows the publication date with its UTC offset, and stays published when an edit keeps one', async () => {
+    const site = (await createSpace('Publication date', null, { starterTemplates: false })).slug;
+    vi.stubEnv('FOLIO_BLOG_SPACE', site);
+    try {
+      await configureBlogPublishing(site, []);
+      await query("UPDATE spaces SET visibility='public' WHERE slug=$1", [site]);
+      const post = await createPage({ space: site, parentPath: '', title: 'Dated', kind: 'doc' });
+      const entry = (await getEntry(post.id))!;
+      const raw = await fs.readFile(entry.absPath, 'utf8');
+      await fs.writeFile(entry.absPath, raw.replace(/\n---\n/, '\ndate: ' + date + '\ndue: 2020-02-29\n---\n'));
+      await scanSpace(site);
+      const shown = await readPageProperties(entry, true);
+      expect(shown).toMatchObject({ properties: { date, due: '2020-02-29' }, types: { date: 'datetime', due: 'date' }, offsetDates: ['date'] });
+      const { response } = await updatePageProperties(post.id, { properties: { ...shown.properties, date: '2020-03-01T09:00:00+09:00' }, etag: shown.etag! }, true);
+      expect(response.properties.date).toBe('2020-03-01T09:00:00+09:00');
+      expect(await fs.readFile(entry.absPath, 'utf8')).toContain('\ndate: 2020-03-01T09:00:00+09:00\ndue: 2020-02-29\n');
+      expect(await postIssue(site, post.id)).toBeUndefined();
+      expect((await publicPostSlugs(site))[post.id]).toBe('dated');
     } finally {
       vi.unstubAllEnvs();
       await deleteTestSpace(site);

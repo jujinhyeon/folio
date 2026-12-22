@@ -118,6 +118,50 @@ export async function startBlogPublishing(): Promise<void> {
   }, 15_000).unref();
 }
 
+export interface BlogHistory {
+  posts: Array<{ pageId: string; slug: string | null; firstPublishedAt: string | null; legacy: boolean; slugs: string[] }>;
+  retired: Array<{ pageId: string; path: string | null; sourceHash: string | null }>;
+}
+
+/** What the files of `space` cannot bring back after the space is deleted; undefined when the space is no blog. */
+export async function snapshotBlogHistory(space: string): Promise<BlogHistory | undefined> {
+  const row = await queryOne<BlogHistory>(
+    `SELECT coalesce((SELECT json_agg(json_build_object('pageId', p.page_id, 'slug', p.slug, 'legacy', p.legacy,
+          'firstPublishedAt', coalesce(p.first_published_at, CASE WHEN NOT p.legacy THEN p.ready_at END),
+          'slugs', ARRAY(SELECT s.slug FROM blog_post_slugs s WHERE s.space_slug = p.space_slug AND s.page_id = p.page_id)) ORDER BY p.page_id)
+        FROM blog_posts p WHERE p.space_slug = $1 AND (p.first_published_at IS NOT NULL OR p.legacy OR p.ready_at <= current_timestamp)), '[]') AS posts,
+      coalesce((SELECT json_agg(json_build_object('pageId', r.page_id, 'path', r.path, 'sourceHash', r.source_hash) ORDER BY r.page_id)
+        FROM blog_retired_pages r WHERE r.space_slug = $1), '[]') AS retired
+      FROM blog_settings WHERE space_slug = $1`,
+    [space],
+  );
+  return row && (row.posts.length || row.retired.length) ? row : undefined;
+}
+
+/** Puts the history back before the restored space is indexed: indexing calculates everything else again. */
+export async function restoreBlogHistory(space: string, saved: BlogHistory | undefined): Promise<void> {
+  if (!saved || !await queryOne('SELECT 1 FROM blog_settings WHERE space_slug = $1', [space])) return;
+  await withTransaction(async (client) => {
+    await client.query(
+      `INSERT INTO blog_posts(space_slug, page_id, slug, first_published_at, legacy)
+        SELECT $1, "pageId", slug, "firstPublishedAt", legacy
+        FROM jsonb_to_recordset($2::jsonb) AS x("pageId" text, slug text, "firstPublishedAt" timestamptz, legacy boolean) ON CONFLICT DO NOTHING`,
+      [space, JSON.stringify(saved.posts)],
+    );
+    await client.query(
+      `INSERT INTO blog_post_slugs(space_slug, slug, page_id)
+        SELECT $1, s.slug, x."pageId" FROM jsonb_to_recordset($2::jsonb) AS x("pageId" text, slugs jsonb), jsonb_array_elements_text(x.slugs) AS s(slug)
+        ON CONFLICT DO NOTHING`,
+      [space, JSON.stringify(saved.posts)],
+    );
+    await client.query(
+      `INSERT INTO blog_retired_pages(space_slug, page_id, path, source_hash)
+        SELECT $1, "pageId", path, "sourceHash" FROM jsonb_to_recordset($2::jsonb) AS x("pageId" text, path text, "sourceHash" text) ON CONFLICT DO NOTHING`,
+      [space, JSON.stringify(saved.retired)],
+    );
+  });
+}
+
 /** Whether the blog fields of the row `alias` of pages_index hold `sourceHash` and `listing`; a scan reads the file again otherwise. */
 export function blogFieldsCurrentSql(alias: string): string {
   return `(${alias}.blog_fields->>'sourceHash' IS NOT NULL AND ${alias}.blog_fields ? 'listing')`;

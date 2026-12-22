@@ -36,6 +36,7 @@ import * as pageIndex from './indexV2/store.js';
 import { dirOf as wikiDirOf } from './wikilinks.js';
 import { movedCanvasPath, rewriteCanvasStrings } from '../shared/canvas/index.js';
 import { resolveRelative } from './indexV2/resolve.js';
+import { tableAssetSource } from './markdownAssetReferences.js';
 import * as shares from './shares.js';
 import { guardGuestSocket } from './guestSockets.js';
 import { shareGrantsPage } from './export/shareScope.js';
@@ -3313,27 +3314,33 @@ function makeReadOnly(conn: unknown): void {
   }) as MinimalEmitter['on'];
 }
 
-/** Bind a signed-in editor's paste against the exact before/after bodies of that
+/** Bind a signed-in editor's paste against the exact before/after text (or table cells) of that
  * synchronous Yjs frame. A guest frame, an awareness message and ordinary typing
  * do not cause a full Markdown parse. Uploads already bind to their target page. */
 function trackEditorAssetPastes(conn: WS.WebSocket, pageId: string, user: User): void {
-  let before: string | undefined;
+  const read = () => {
+    const table = getLiveTable(pageId);
+    if (table) return tableAssetSource(table);
+    const markdown = getLiveText(pageId);
+    return markdown === undefined ? undefined : { markdown, urls: [] };
+  };
+  let before: ReturnType<typeof read>;
   conn.prependListener('message', (message) => {
     before = undefined;
     if (!(message instanceof ArrayBuffer) || message.byteLength < 64 || frameTopType(message) !== MESSAGE_SYNC) return;
-    if (Buffer.from(message).includes('/a/')) before = getLiveText(pageId);
+    if (Buffer.from(message).includes('/a/')) before = read();
   });
   conn.on('message', () => {
     const previous = before;
     before = undefined;
     if (previous === undefined) return;
-    const current = getLiveText(pageId);
-    if (current === undefined || previous === current) return;
+    const current = read();
+    if (current === undefined || (previous.markdown === current.markdown && !current.urls.length)) return;
     void (async () => {
       const entry = await storage.getEntry(pageId);
       if (!entry || !session.roleAtLeast(await session.effectivePageRole(user, entry), 'editor')) return;
       const { bindSubmittedAssets } = await import('./assetRoute.js');
-      await bindSubmittedAssets(user, pageId, current, [], previous);
+      await bindSubmittedAssets(user, pageId, current.markdown, current.urls, previous.markdown, previous.urls);
     })().catch((err) => console.error('[collab] could not bind pasted attachments', err));
   });
 }
@@ -3493,7 +3500,7 @@ export function attachToServer(httpServer: HttpServer): void {
           if (publicVisitor) makeSilentViewer(conn);
           else if (role === 'viewer') makeReadOnly(conn);
           setupWSConnection(conn, req, { docName });
-          if (entry.kind === 'doc' && sessionAuthorized && user && session.roleAtLeast(role, 'editor')) {
+          if ((entry.kind === 'doc' || entry.kind === 'table') && sessionAuthorized && user && session.roleAtLeast(role, 'editor')) {
             trackEditorAssetPastes(conn, docName, user);
           }
           // After setupWSConnection, so our listener runs alongside its own.

@@ -97,7 +97,7 @@ export function PublicPageBody({ site, page }: PublicPageBodyProps) {
       <div className="mx-auto w-full max-w-5xl px-6 py-8">
         <h1 className="mb-4 text-2xl font-semibold text-neutral-900 dark:text-neutral-100">{page.title}</h1>
         <Suspense fallback={null}>
-          <BaseEmbed source="" space={page.space} pageId={page.id} run="publicPage" pageHref={markdownSite.pageUrl} blog={markdownSite.blog} />
+          <BaseEmbed key={page.id} source="" space={page.space} pageId={page.id} run="publicPage" pageHref={markdownSite.pageUrl} blog={markdownSite.blog} />
         </Suspense>
       </div>
     );
@@ -144,12 +144,14 @@ export function PublicPageBody({ site, page }: PublicPageBodyProps) {
   }
 
   const body = <Markdown markdown={page.markdown ?? ''} space={page.space} pagePath={page.path} pageId={page.id} publicSite={markdownSite} />;
+  const content = page.publicPost || page.publicSeries
+    ? <PublicPost key={page.id} post={page.publicPost} series={page.publicSeries} pageId={page.id} pageUrl={markdownSite.pageUrl} lang={site.lang}>{body}</PublicPost>
+    : body;
   return (
     <>
       {page.cover && <img src={attachmentUrl(page.cover, { space: page.space, pageId: page.id, publicSite: site, origin: globalThis.location?.origin })} alt="" className="h-40 w-full object-cover sm:h-52" />}
-      {page.publicPost || page.publicSeries
-        ? <PublicPost key={page.id} post={page.publicPost} series={page.publicSeries} pageId={page.id} pageUrl={markdownSite.pageUrl} lang={site.lang}>{body}</PublicPost>
-        : <ReadingWithToc markdown={page.markdown ?? ''} title={page.title}>{body}</ReadingWithToc>}
+      {/* A blog post has its own outline (and `toc: false`); any other page keeps the reading one, in a series too. */}
+      {page.publicPost ? content : <ReadingWithToc markdown={page.markdown ?? ''} title={page.title}>{content}</ReadingWithToc>}
     </>
   );
 }

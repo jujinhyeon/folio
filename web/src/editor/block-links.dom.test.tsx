@@ -168,7 +168,9 @@ it('opens the source of a cut component from a footnote mark: its note is in the
   const mark = await anchor('1');
   mark.closest('.cm-md-mdxblock')!.classList.add('cm-md-mdxblock--clipped');
   await act(async () => { mark.click(); });
-  expect(view.contentDOM.textContent).toContain('[^n]: The note');
+  expect(view.contentDOM.textContent).toContain('Text1');
+  expect(view.contentDOM.textContent).toContain('1. The note');
+  expect(view.contentDOM.querySelector('.cm-md-mdxblock')).toBeNull();
 });
 
 it.each([

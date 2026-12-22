@@ -37,7 +37,8 @@
  * visibility 'public') by the same rule as a share guest, with the space's
  * public pages (no restricted page, no `.agent/**`, no `_templates/`) as the
  * set: a public page's own file, and what the public pages reference. For any
- * other space that visitor still gets the 401.
+ * other space that visitor still gets the 401. A picture that a public base
+ * shows as a card cover is open too, through the `base` parameter of its URL.
  *
  * Never served, to anyone: a dot segment (`.git/**`, `.agent/**`, any
  * dotfile, `..`), a `*.folio` metadata file, anything that is not a regular
@@ -66,6 +67,7 @@ import { query } from './db/pool.js';
 import { forbidden, notFound } from './errors.js';
 import { resolveShareScope, type ShareScope } from './export/shareScope.js';
 import { artifactBundleOf } from './artifact/manifest.js';
+import { publicBaseCovers } from './bases/publicCovers.js';
 import * as pageAccess from './pageAccess.js';
 import { getPublicSpace, publicReadablePageIds } from './publicSites.js';
 import { serveHeadersForPath } from './safeServe.js';
@@ -350,9 +352,10 @@ export async function shareMayReadFile(scope: ShareScope, space: string, relPath
  * Anonymous caller on a published space (public sites): the same rule as a
  * share, with the space's public pages (publicSites.publicReadablePageIds —
  * no restricted page, no `.agent/**`, no `_templates/`) as the set. False for
- * a space that is not public.
+ * a space that is not public. `basePageId` names a public page whose base
+ * shows the file as the cover of a public page (bases/publicCovers.ts).
  */
-export async function publicMayReadFile(space: string, relPath: string): Promise<boolean> {
+export async function publicMayReadFile(space: string, relPath: string, basePageId = ''): Promise<boolean> {
   if (!(await getPublicSpace(space))) return false;
   const allowed = await publicReadablePageIds(space);
   // A light listing (no page bodies): this runs once per image of a public page.
@@ -361,7 +364,11 @@ export async function publicMayReadFile(space: string, relPath: string): Promise
     const rows = await query<{ id: string; path: string; kind: PageKind }>('SELECT id, path, kind FROM pages_index WHERE space_slug = $1', [space]);
     return rows.filter((row) => allowed.has(row.id)).map((row) => ({ id: row.id, space, relPath: row.path, kind: row.kind, absPath: path.join(root, row.path) }));
   };
-  return mayReadFromPageSet(space, relPath, allowed, [sources]);
+  if (await mayReadFromPageSet(space, relPath, allowed, [sources])) return true;
+  const base = allowed.has(basePageId) ? await storage.getEntry(basePageId) : undefined;
+  if (base?.space !== space) return false;
+  const coverOf = (await publicBaseCovers(base)).get(relPath) ?? [];
+  return (await canGrantFile(new Set([...coverOf].filter((id) => allowed.has(id))), relPath)).size > 0;
 }
 
 /** Session caller: throws (401/403/404) unless the user may read this file (module doc). */
@@ -490,6 +497,7 @@ export async function registerFileRoutes(app: FastifyInstance): Promise<void> {
 
       const shareToken = queryString(request.query, 'share');
       const publicSite = queryString(request.query, 'publicSite');
+      const basePageId = queryString(request.query, 'base');
       const offline = request.headers[OFFLINE_READER_ACCOUNT_HEADER] !== undefined;
       if (offline && (shareToken || publicSite)) throw forbidden('Offline files require a signed-in reader.');
       if (shareToken) {
@@ -500,7 +508,7 @@ export async function registerFileRoutes(app: FastifyInstance): Promise<void> {
         // whether a file outside the grant exists.
         if (!(await shareMayReadFile(scope, space, relPath))) return reply.status(403).send({ error: 'share link does not grant access to this file' });
       } else if (publicSite) {
-        if (publicSite !== space || !(await publicMayReadFile(space, relPath))) throw notFound('file');
+        if (publicSite !== space || !(await publicMayReadFile(space, relPath, basePageId))) throw notFound('file');
       } else {
         const resolved = await session.resolveAuth(request);
         if (resolved) {
@@ -512,7 +520,7 @@ export async function registerFileRoutes(app: FastifyInstance): Promise<void> {
         } else if (!offline && await getPublicSpace(space)) {
           // No session, but the space is published (public sites): its public
           // pages and the files they reference are open to anyone.
-          if (!(await publicMayReadFile(space, relPath))) return reply.status(403).send({ error: 'this file is not part of the public site' });
+          if (!(await publicMayReadFile(space, relPath, basePageId))) return reply.status(403).send({ error: 'this file is not part of the public site' });
         } else {
           return reply.status(401).send({ error: 'authentication required' });
         }

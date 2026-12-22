@@ -7,8 +7,8 @@
  * is its text. The owner, 13.10.2026: the outline listed
  * `==SELECTED=={.green} Grow…`.
  *
- * It reads the mdast the rest of the app already parses (remark-parse + GFM +
- * `++underline++`), so emphasis, strike, underline, links, code, escapes and
+ * It reads the mdast the reading view parses (remark-parse + GFM + emphasis
+ * next to CJK text + `++underline++`), so emphasis, strike, underline, links, code, escapes and
  * character references are resolved by the parser and not by regular
  * expressions. Two forms are not remark syntax and are resolved here with the
  * same shared pieces the renderers use:
@@ -21,6 +21,7 @@
  * Plain TS, no DOM: importable from `web` and `server` alike.
  */
 import type { Heading, PhrasingContent, Root, Text } from 'mdast';
+import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly';
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
@@ -102,7 +103,7 @@ export function phrasingToPlainText(nodes: readonly PhrasingContent[], options: 
 
 let parser: ReturnType<typeof makeParser> | undefined;
 function makeParser() {
-  return unified().use(remarkParse).use(remarkGfm).use(remarkUnderline);
+  return unified().use(remarkParse).use(remarkGfm).use(remarkCjkFriendly).use(remarkUnderline);
 }
 
 /** Characters that can start any inline markup; a line without one is already plain. */

@@ -6,11 +6,9 @@ import { installStaleChunkListener } from './app/stale-chunk';
 import './styles.css';
 import { restoreTheme } from './theme';
 
-import { captureAppLink } from './app/installed/openApp';
 import { captureShareLaunch } from './app/installed/shareLaunch';
 import { maintainOfflineReader } from './app/offline/readerReady';
 
-captureAppLink();
 captureShareLaunch();
 restoreTheme();
 if (document.querySelector('link[rel="manifest"],meta[name="folio-pwa"]')) void maintainOfflineReader();

@@ -36,14 +36,14 @@ const HEADING_RANK: Record<string, number> = { h1: 1, h2: 2, h3: 3, h4: 4, h5: 5
  * *out from under React's own reconciliation*, risking exactly the kind of
  * "not a child of this node" breakage that pattern is known for.
  */
-export function rehypeCollapsibleSections(options?: { followedByText?: boolean }) {
+export function rehypeCollapsibleSections(options?: { followedByText?: boolean; notes?: ReadonlyMap<Element, number> }) {
   return (tree: Root) => {
     if (options?.followedByText && tree.children.length) tree.children.push({ type: 'text', value: '\n' });
-    tree.children = groupSiblings(tree.children as ElementContent[]) as Root['children'];
+    tree.children = groupSiblings(tree.children as ElementContent[], options?.notes) as Root['children'];
   };
 }
 
-function groupSiblings(children: ElementContent[]): ElementContent[] {
+function groupSiblings(children: ElementContent[], notes?: ReadonlyMap<Element, number>): ElementContent[] {
   const output: ElementContent[] = [];
   let i = 0;
 
@@ -80,8 +80,8 @@ function groupSiblings(children: ElementContent[]): ElementContent[] {
       // Count only real content blocks, not the whitespace-only text nodes
       // remark-rehype inserts between block elements for HTML formatting —
       // otherwise a section with a single paragraph would misreport as
-      // 3 hidden blocks instead of 1.
-      const blockCount = body.filter((child) => child.type === 'element').length;
+      // 3 hidden blocks instead of 1. A footnote's text leaves the section for the list at the end of the page.
+      const blockCount = body.filter((child) => child.type === 'element' && !notes?.has(child)).length;
       const stub: Element = {
         type: 'element',
         tagName: 'div',

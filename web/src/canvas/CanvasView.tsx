@@ -26,6 +26,7 @@ import { useTranslation } from 'react-i18next';
 import { FileText, Globe, Lock, Maximize, Minus, Paperclip, Plus, TriangleAlert, LayoutDashboard, Table2, ClipboardList, FileType2, FileSpreadsheet, Map as MapIcon, Folder, Database, AppWindow } from 'lucide-react';
 import type { CanvasFileTarget, CanvasNode, CanvasPayload, PageKind } from '@shared/contracts';
 import { clampZoom, zoomAround, type CanvasColorScheme } from '@shared/canvas/index';
+import { newTabRel } from '../app/newTabRel';
 import { Markdown, type MarkdownPublicSite } from '../markdown';
 import { useColorScheme } from '../diagrams/colorScheme';
 import {
@@ -429,7 +430,7 @@ function CardBody(props: CardProps & { href: string | null }) {
         <Globe size={28} aria-hidden="true" />
         <div style={{ fontWeight: 600, fontSize: 18, color: 'var(--cv-card-fg)' }}>{urlDomain(node.url)}</div>
         {safe ? (
-          <a href={safe} target="_blank" rel="noopener noreferrer nofollow" style={{ wordBreak: 'break-all', textDecoration: 'underline' }} title={t('card.openLink')}>
+          <a href={safe} target="_blank" rel={newTabRel(safe) + ' nofollow'} style={{ wordBreak: 'break-all', textDecoration: 'underline' }} title={t('card.openLink')}>
             {node.url}
           </a>
         ) : (

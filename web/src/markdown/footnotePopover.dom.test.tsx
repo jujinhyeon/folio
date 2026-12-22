@@ -796,3 +796,31 @@ it.each([[true, 'The embedded note.'], [false, undefined]])('goes on with the wa
   detach.forEach((stop) => stop());
   outer.remove();
 });
+
+it('copies the code of a note from the card, once', async () => {
+  const writeText = vi.fn(async () => {});
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  try {
+    const { container } = renderNote('A claim.[^1]\n\n[^1]: An example\n\n    ```js\n    const a = 1;\n    ```');
+    fireEvent.click(container.querySelector('a[data-footnote-ref]')!);
+    await act(async () => { fireEvent.click(card()!.querySelector('[data-code-copy]')!); });
+    expect(writeText.mock.calls).toEqual([['const a = 1;']]);
+    expect(card()).not.toBeNull();
+  } finally {
+    delete (navigator as { clipboard?: unknown }).clipboard;
+  }
+});
+
+it('shows a note that stands behind a page tree', () => {
+  const { container } = renderNote('A claim.[^1]\n\n::pagetree\n\n[^1]: The far note.');
+  fireEvent.click(container.querySelector('a[data-footnote-ref]')!);
+  expect(card()?.textContent?.trim()).toBe('The far note.');
+});
+
+it('gives the footnotes of a page and of a page embedded in it twice ids of their own', async () => {
+  stubEmbed();
+  const { container } = render(host('Outer.[^e]\n\n![[Other]]\n\n![[Other]]\n\n[^e]: The outer note.'));
+  await waitFor(() => expect(container.querySelectorAll('section[data-footnotes]')).toHaveLength(3));
+  const ids = Array.from(container.querySelectorAll('[id]'), (node) => node.id);
+  expect(new Set(ids).size).toBe(ids.length);
+});

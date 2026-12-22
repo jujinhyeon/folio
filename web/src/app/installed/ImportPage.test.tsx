@@ -4,12 +4,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import * as Y from 'yjs';
+import type { CreatePageBody } from '@shared/contracts';
 import { api } from '../api';
 import { ToastProvider } from '../ui/Toast';
 import ImportPage from './ImportPage';
 import { captureShareLaunch, shareLaunch } from './shareLaunch';
 import { InstallItem, InstallNotice } from './InstallItem';
-import { protocolPage, readMarkdown } from './incoming';
+import { importedPage, protocolPage, readMarkdown, sharedText } from './incoming';
 import i18next from 'i18next';
 
 beforeEach(async () => {
@@ -24,6 +25,12 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+
+function pageText({ ydocState }: CreatePageBody): string {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, Uint8Array.from(atob(ydocState!), (char) => char.charCodeAt(0)));
+  return doc.getText('content').toString();
+}
 
 function open(path: string) {
   render(
@@ -63,10 +70,25 @@ it('treats shared HTML as text and waits for a writable destination and explicit
   const [body] = create.mock.calls[0];
   expect(create.mock.calls[1][0]).toEqual(body);
   expect(body).toMatchObject({ space: 'team', kind: 'doc', title: 'Read' });
-  const doc = new Y.Doc();
-  Y.applyUpdate(doc, Uint8Array.from(atob(body.ydocState!), (char) => char.charCodeAt(0)));
-  expect(doc.getText('content').toString()).toBe('<script>\n\nhttps://example.com');
-  doc.destroy();
+  expect(pageText(body)).toBe('# Read\n\n<script>\n\nhttps://example.com');
+});
+
+it.each([
+  // [file name, content, title shown, body of the created page]
+  ['Trip notes (May).md', 'Pack light.\n', 'Trip notes (May)', '# Trip notes (May)\n\nPack light.\n'],
+  ['guide.md', 'Setup\n\n```sh\n# install\n```\n', 'guide', '# guide\n\nSetup\n\n```sh\n# install\n```\n'],
+  ['tagged.md', '---\ntags: [team]\n---\n\nText\n', 'tagged', '---\ntags: [team]\n---\n# tagged\n\nText\n'],
+  ['named.md', '---\ntitle: Weekly plan\n---\nText\n', 'Weekly plan', '---\ntitle: Weekly plan\n---\nText\n'],
+  ['plan.md', 'Intro\n\n# Weekly plan\n', 'Weekly plan', 'Intro\n\n# Weekly plan\n'],
+])('creates the page of %s under the title it showed', async (name, content, title, body) => {
+  const incoming = await readMarkdown({ name, size: content.length, arrayBuffer: async () => new TextEncoder().encode(content).buffer } as File);
+  expect(incoming.title).toBe(title);
+  expect(pageText(importedPage('team', incoming))).toBe(body);
+});
+
+it('names a shared page by its own heading, and does not repeat a title shared without text', () => {
+  expect(sharedText('title=Read&text=%23+Reading+list%0A%0AOne')?.title).toBe('Reading list');
+  expect(pageText(importedPage('team', sharedText('title=Read+later')!))).toBe('# Read later\n');
 });
 
 it('previews a launched Markdown file and discards it on cancel', async () => {
@@ -93,6 +115,7 @@ it('rejects invalid files before reading them', async () => {
 
 it('routes only web+folio page references to local document paths', () => {
   expect(protocolPage('web+folio:/s/team/p/doc-123')).toBe('/s/team/p/doc-123');
+  expect(protocolPage('web+folio:/s/team/p/doc-123?thread=t1#chapter')).toBe('/s/team/p/doc-123?thread=t1#chapter');
   for (const url of ['https://example.com', 'web+folio://example.com/s/x/p/y', 'web+folio:/s/../p/doc',
     'web+folio:/s/x/p/%2F%2Fevil', 'web+folio:/s/x/p/%', 'web+folio:/s/x/p/doc?return=/admin']) {
     expect(protocolPage(url)).toBeUndefined();

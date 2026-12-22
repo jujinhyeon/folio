@@ -152,6 +152,29 @@ export function datetimeInputValue(value: unknown): string {
   return match ? `${match[1]}T${match[2]}` : '';
 }
 
+const STORED_TIME = /^\d{4}-\d{2}-\d{2}[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}:?\d{2})?$/;
+
+/** The UTC offset of this browser at a local time (`YYYY-MM-DDTHH:mm:ss`), daylight saving time included. */
+function browserOffset(local: string): string {
+  const minutes = -new Date(local).getTimezoneOffset();
+  const pad = (n: number) => String(Math.floor(n)).padStart(2, '0');
+  return `${minutes < 0 ? '-' : '+'}${pad(Math.abs(minutes) / 60)}:${pad(Math.abs(minutes) % 60)}`;
+}
+
+/**
+ * What a date or datetime input stores for its text. A value with a UTC offset keeps that offset (and, in a date
+ * input, its time). With `needsOffset` (the publication date of a blog article) a value without one gets this
+ * browser's. Every other date is stored as the input gives it.
+ */
+export function storedDate(text: string, stored: unknown, needsOffset: boolean): string | null {
+  if (!text) return null;
+  const [, time, offset] = (typeof stored === 'string' && STORED_TIME.exec(stored.trim())) || [];
+  if (!offset && !needsOffset) return text;
+  const clock = text.includes('T') ? text.slice(text.indexOf('T') + 1) : (time ?? '00:00');
+  const local = `${text.slice(0, 10)}T${clock.length === 5 ? `${clock}:00` : clock}`;
+  return local + (offset ?? browserOffset(local));
+}
+
 /** Structural equality for the JSON-ish values front matter holds. */
 export function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;

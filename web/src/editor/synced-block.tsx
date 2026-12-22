@@ -85,6 +85,11 @@ function Paragraph({ session, space, path, sourceId, pageId, id, children }: Pro
   return <div className="folio-sync">
     {draft ? <form onSubmit={event => { event.preventDefault(); void save(); }} onKeyDown={event => {
       event.stopPropagation();
+      // The input method's own key: it confirms or cancels the text being composed.
+      if (event.nativeEvent.isComposing || event.keyCode === 229) {
+        if (event.key === 'Enter') event.preventDefault();
+        return;
+      }
       if (event.key === 'Escape' && !busy) setDraft(null);
     }}>
       <input className="folio-sync-input" autoFocus onFocus={event => event.target.select()} aria-label={t('block.editSync')} value={draft.text} readOnly={busy}

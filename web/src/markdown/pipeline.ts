@@ -9,6 +9,8 @@ import remarkRehype from 'remark-rehype';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize from 'rehype-sanitize';
 import rehypeStringify from 'rehype-stringify';
+import type { Element, Root as HastRoot } from 'hast';
+import type { Root } from 'mdast';
 import { remarkOfm } from '@shared/ofm/remark';
 import { calloutDisplayName } from './alerts';
 import { rehypeOfmLinks } from './rehypeOfmLinks';
@@ -33,6 +35,9 @@ import { rehypeMentions } from './mentions';
 import { createTodoCursor, rehypeTodoMarks } from './todoMarks';
 import type { TodoCursor } from './todoMarks';
 import type { MentionLookup } from './mentions';
+import {
+  footnoteRehypeOptions, NOTE_NODE, rehypeAdoptNotes, rehypeTakeNotes, remarkKnownFootnotes, type FootnoteNumbers,
+} from './footnotes';
 import { rehypeHighlight } from '@shared/highlight';
 import { remarkUnderline } from '@shared/underline';
 import { folioSanitizeSchema } from './sanitizeSchema';
@@ -83,6 +88,44 @@ export interface RenderOptions {
   embedded?: boolean;
   /** Overrides rehypeFolioPageLinks' resolve/hasFailed/ensureResolve (see its own doc comment), by default the folioLinkIndex.ts cache. A `resolve` that finds nothing keeps the labels as written. */
   folioLinks?: Pick<FolioPageLinksOptions, 'resolve' | 'hasFailed' | 'ensureResolve'>;
+}
+
+/** One segment of a page with footnotes: its parsed text, the page's numbers, and the HTML of the notes written in it, by number. */
+export interface SegmentFootnotes {
+  tree: Root;
+  numbers: FootnoteNumbers;
+  idPrefix: string;
+  notes: Map<number, string>;
+}
+
+/** The mdast half of the pipeline below. `knownFootnotes`: ids of notes that stand in other segments of the page. */
+export function parseReadingMarkdown(markdown: string, knownFootnotes: readonly string[] = []): Root {
+  const processor = unified()
+    .use(remarkParse)
+    .use(remarkGfm)
+    .use(remarkCjkFriendly)
+    // `++underline++` (shared/underline.ts) — a delimiter pair like `~~`, so it nests with `**`.
+    .use(remarkUnderline)
+    // The owner (17.09): "why is it in one line in reading?" — in markdown a
+    // single line break is by the standard NOT a break: the paragraph is glued
+    // into one line, and a page typed line by line in Live edit became one
+    // solid paragraph in reading. remarkBreaks makes a soft break a real <br>,
+    // so reading shows the same thing the person saw while writing.
+    .use(remarkOfm, { mode: 'reading', calloutLabel: calloutDisplayName })
+    .use(remarkBreaks)
+    .use(remarkGlossaryTerms)
+    .use(remarkDirective)
+    .use(remarkStatus)
+    .use(remarkCellBlocks)
+    .use(remarkDirectiveFallback)
+    .use(remarkKnownFootnotes, knownFootnotes);
+  return processor.runSync(processor.parse(markdown), markdown) as Root;
+}
+
+const sanitizer = unified().use(rehypeSanitize, folioSanitizeSchema).use(rehypeStringify).freeze();
+
+function sanitizedHtml(tree: HastRoot): string {
+  return sanitizer.stringify(sanitizer.runSync(tree));
 }
 
 /**
@@ -165,6 +208,10 @@ export interface RenderOptions {
  *
  * `todoCursor` likewise numbers the highlighted TODO words (`data-todo-index`,
  * todoMarks.ts) across segments.
+ *
+ * `footnotes` is given for a segment of a page that has footnotes: the marks
+ * get the page's numbers, and the notes go to `footnotes.notes` instead of a
+ * list below the segment (footnotes.ts).
  */
 export function renderMarkdownToHtml(
   markdown: string,
@@ -173,29 +220,15 @@ export function renderMarkdownToHtml(
   tableIndexCursor: TableIndexCursor = createTableIndexCursor(),
   noteCursor: NoteIdCursor = createNoteIdCursor(),
   todoCursor: TodoCursor = createTodoCursor(),
+  footnotes?: SegmentFootnotes,
 ): string {
   const { shareToken, shareAsGuest } = options;
   const pageUrl = shareToken ? (id: string) => sharedPageHref(shareToken, id, shareAsGuest) : options.pageUrl;
-  const file = unified()
-    .use(remarkParse)
-    .use(remarkGfm)
-    .use(remarkCjkFriendly)
-    // `++underline++` (shared/underline.ts) — a delimiter pair like `~~`, so it nests with `**`.
-    .use(remarkUnderline)
-    // The owner (17.09): "why is it in one line in reading?" — in markdown a
-    // single line break is by the standard NOT a break: the paragraph is glued
-    // into one line, and a page typed line by line in Live edit became one
-    // solid paragraph in reading. remarkBreaks makes a soft break a real <br>,
-    // so reading shows the same thing the person saw while writing.
-    .use(remarkOfm, { mode: 'reading', calloutLabel: calloutDisplayName })
-    .use(remarkBreaks)
-    .use(remarkGlossaryTerms)
-    .use(remarkDirective)
-    .use(remarkStatus)
-    .use(remarkCellBlocks)
-    .use(remarkDirectiveFallback)
-    .use(remarkRehype, { allowDangerousHtml: true })
-    .use(rehypeRaw)
+  const notes = new Map<Element, number>();
+  const tree = unified()
+    .use(remarkRehype, footnotes ? footnoteRehypeOptions(footnotes.numbers, footnotes.idPrefix) : { allowDangerousHtml: true })
+    .use(rehypeRaw, { passThrough: [NOTE_NODE] })
+    .use(rehypeAdoptNotes, notes)
     .use(rehypeFolioPageLinks, { origin: options.origin, shareToken: options.shareToken, publicSite: options.publicSite, ...options.folioLinks })
     .use(rehypeOfmLinks, {
       space: options.space,
@@ -211,12 +244,12 @@ export function renderMarkdownToHtml(
     .use(rehypeFlagStrayTables)
     .use(rehypeAssignHeadingIds, headingCursor)
     .use(rehypeAssignNoteIds, options.embedded ? undefined : noteCursor)
-    .use(rehypeCollapsibleSections, { followedByText: options.followedByText })
+    .use(rehypeCollapsibleSections, { followedByText: options.followedByText, notes })
     .use(rehypeMentions, options.mentionLookup)
     .use(rehypeTodoMarks, options.embedded ? undefined : todoCursor)
     .use(rehypeHighlight)
-    .use(rehypeSanitize, folioSanitizeSchema)
-    .use(rehypeStringify)
-    .processSync(markdown);
-  return String(file);
+    .use(rehypeTakeNotes, notes)
+    .runSync(footnotes?.tree ?? parseReadingMarkdown(markdown), markdown);
+  for (const [note, number] of notes) if (number) footnotes?.notes.set(number, sanitizedHtml({ type: 'root', children: [note] }));
+  return sanitizedHtml(tree);
 }

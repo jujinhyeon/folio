@@ -72,3 +72,11 @@ it('shows the saved draft for copying after a downgrade even without a conflict 
   expect(root.querySelector('textarea')?.value).toBe('Saved draft');
   expect(root.textContent).not.toContain(en.pending);
 });
+
+it('lists footnotes under a rule, without a heading or dead links back', () => {
+  const root = document.createElement('main');
+  renderReader(root, { ...note, markdown: 'Text[^a].\n\n[^a]: The note.\n' }, en, 'en');
+  expect(root.querySelector('sup')?.textContent).toBe('1');
+  expect(root.querySelector('hr + ol')?.textContent?.trim()).toBe('The note.');
+  expect(root.textContent).not.toContain('Footnotes');
+});

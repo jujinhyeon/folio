@@ -5,4 +5,5 @@
  * implementation detail and may change shape freely.
  */
 export { MermaidBlock, type MermaidBlockProps } from './MermaidBlock';
+export { openMermaidViewer } from './mermaidViewer';
 export { BoardEditor, type BoardEditorProps } from './BoardEditor';

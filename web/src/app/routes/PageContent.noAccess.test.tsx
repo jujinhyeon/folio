@@ -13,6 +13,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import i18next from 'i18next';
 import type { PageDoc, SpaceRole } from '@shared/contracts';
 import { ApiError, api } from '../api';
+import { createLocalPage, removeLocalPage } from '../offline/localPages';
 import { PageView } from './PageView';
 import { PageContent } from './PageContent';
 import '../i18n/register';
@@ -118,6 +119,26 @@ describe('PageContent document access', () => {
     await client.refetchQueries({ queryKey: ['page-alive', page.id] });
     expect(await screen.findByRole('heading', { name: 'No access' })).toBeTruthy();
     expect(screen.queryByTestId('document')).toBeNull();
+  });
+
+  it('keeps a page created offline editable while the sync gives it to the server', async () => {
+    role.current = 'editor';
+    const local = await createLocalPage({ space: 'notes', parentPath: '', title: 'Draft', kind: 'doc' });
+    let confirmRole!: (value: { role: SpaceRole }) => void;
+    const probe = vi.spyOn(api, 'getMyPageRole').mockReturnValue(new Promise((resolve) => { confirmRole = resolve; }));
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter><PageContent id={local.id} /></MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('document').dataset.readonly).toBe('false'));
+
+    await act(() => removeLocalPage(local.id)); // the server has the page now
+    await waitFor(() => expect(probe).toHaveBeenCalledWith(local.id));
+    expect(screen.getByTestId('document').dataset.readonly).toBe('false');
+
+    await act(async () => confirmRole({ role: 'viewer' }));
+    await waitFor(() => expect(screen.getByTestId('document').dataset.readonly).toBe('true'));
   });
 
   it('keeps a current document in a comparison read-only when its page grant is viewer', async () => {

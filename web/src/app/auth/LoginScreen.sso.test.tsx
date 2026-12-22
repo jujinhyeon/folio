@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import i18next from 'i18next';
 import type { SsoDiscoverResult, SsoProviderPublic } from '@shared/contracts';
-import { api } from '../api';
+import { api, UNAUTHORIZED_EVENT } from '../api';
 import { UI_LANGUAGES } from '../../i18n/languages';
+import { AuthProvider, useAuth } from './AuthProvider';
 import { LoginScreen, currentReturnTo, ssoStartUrl } from './LoginScreen';
 
 beforeEach(async () => {
@@ -98,6 +100,45 @@ describe('LoginScreen: single sign-on', () => {
     fireEvent(window, new Event('focus'));
     await waitFor(() => expect(state).toHaveBeenCalledOnce());
     expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('a sign-out in one tab keeps every tab at the login screen until the next sign-in', async () => {
+    const user = { id: 'u', name: 'Member', email: 'member@example.com', isAdmin: false, createdAt: '' };
+    const signedIn = { needsSetup: false, user, memberships: {}, google: false, ssoProviders: PROVIDERS, autoSsoProvider: 'corp' };
+    let state: Awaited<ReturnType<typeof api.getAuthState>> = signedIn;
+    vi.spyOn(api, 'getAuthState').mockImplementation(async () => state);
+    vi.spyOn(api, 'getStars').mockResolvedValue({ spaces: [], pages: [], emojis: [] });
+    vi.spyOn(api, 'logout').mockImplementation(async () => { state = { ...signedIn, user: null }; });
+    const replace = vi.fn();
+    vi.stubGlobal('location', { ...window.location, pathname: '/', search: '', hash: '', replace });
+    const Wiki = () => <button onClick={useAuth().logout}>Sign out</button>;
+    const openTab = () => render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter><AuthProvider><Wiki /></AuthProvider></MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const first = openTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    await screen.findByText('Log in to Folio');
+    first.unmount();
+
+    // The other tab was open all along: its own sessionStorage, the same localStorage. Its next request answers 401.
+    sessionStorage.clear();
+    const signOutMarker = localStorage.getItem('folio:sso:signed-out');
+    state = signedIn;
+    openTab();
+    await screen.findByRole('button', { name: 'Sign out' });
+    expect(localStorage.getItem('folio:sso:signed-out')).toBeNull(); // a session clears the marker
+    if (signOutMarker) localStorage.setItem('folio:sso:signed-out', signOutMarker);
+    state = { ...signedIn, user: null };
+    act(() => void window.dispatchEvent(new Event(UNAUTHORIZED_EVENT)));
+    expect(await screen.findByText('Log in to Folio')).toBeTruthy();
+    expect(replace).not.toHaveBeenCalled();
+
+    // Someone signs in again in the first tab.
+    state = signedIn;
+    act(() => void window.dispatchEvent(new StorageEvent('storage', { key: 'folio:sso:signed-out', newValue: null })));
+    expect(await screen.findByRole('button', { name: 'Sign out' })).toBeTruthy();
   });
 
   it.each(['/login?local', '/?authError=denied'])('keeps recovery and sign-in errors visible at %s', (url) => {

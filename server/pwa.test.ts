@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { appManifest, PWA_KILL_WORKER, pwaEnabled, registerPwaKillSwitch } from './pwa.js';
+import { appManifest, PWA_KILL_WORKER, pwaEnabled, registerPwaKillSwitch, registerShareTargetFallback } from './pwa.js';
 import { renderIndexHtml } from './pageMeta.js';
 
 const BUILT_INDEX = `<!doctype html>
@@ -59,6 +59,21 @@ describe('FOLIO_PWA', () => {
     const app = Fastify();
     registerPwaKillSwitch(app);
     expect((await app.inject({ url: '/sw.js' })).statusCode).toBe(404);
+    await app.close();
+  });
+
+  it.each(['on', 'off'])('opens the app for a share that reaches the server and does not log its text (FOLIO_PWA=%s)', async (value) => {
+    process.env.FOLIO_PWA = value;
+    let logged = '';
+    const app = Fastify({ logger: { stream: { write: (line: string) => { logged += line; } } } });
+    registerShareTargetFallback(app);
+    const response = await app.inject({
+      method: 'POST', url: '/capture', payload: 'text=sample+note', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    });
+    expect(response.statusCode).toBe(303);
+    expect(response.headers.location).toBe('/capture');
+    expect(logged).toContain('/capture');
+    expect(logged).not.toContain('sample');
     await app.close();
   });
 

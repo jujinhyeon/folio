@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { PUBLIC_SITE_PATH_PREFIX, type PublicSiteInfo } from '@shared/contracts';
 import { api, ApiError } from '../api';
+import { isRefusal } from './confirmedData';
 import { PublicNotPublic } from './PublicNotPublic';
 import { PublicSiteView } from './PublicSiteView';
 import { publicSiteInfoKey } from './publicSite';
@@ -93,22 +94,24 @@ export function PublicSiteLoader({ mode, slug, pageId, postSlug }: PublicSiteLoa
   const { t } = useTranslation('app');
   const location = useLocation();
   const { data, isLoading, isFetching, isFetchedAfterMount, isError, error, refetch } = useQuery({
-    queryKey: postSlug ? [...publicSiteInfoKey(mode, slug), 'post', postSlug] : publicSiteInfoKey(mode, slug),
+    // One key for the whole site: a key per post would replace the site view with the loading screen on every move.
+    queryKey: publicSiteInfoKey(mode, slug),
     queryFn: () => (mode === 'host' ? api.getPublicSiteByHost() : api.getPublicSite(slug)),
     retry: false,
     staleTime: (query) => postSlug || query.state.data?.postSlugs ? 0 : 60_000,
     refetchOnWindowFocus: (query) => Boolean(postSlug || query.state.data?.postSlugs),
-    ...(postSlug ? { gcTime: 0 } : {}),
   });
 
   // The route knows how it was reached; trust it over the payload so links can never disagree with the URL bar.
   const site = useMemo(() => (data ? { ...data, mode } : undefined), [data, mode]);
 
+  // A blog's addresses change while the site is open, so every move asks for them again. `checkedPath` is the path the last of those answers was for.
+  const [checkedPath, setCheckedPath] = useState(location.pathname);
   const previousPath = useRef(location.pathname);
   useEffect(() => {
     const moved = previousPath.current !== location.pathname;
     previousPath.current = location.pathname;
-    if (moved && data?.postSlugs && !postSlug) void refetch();
+    if (moved && (postSlug || data?.postSlugs)) void refetch().then(() => setCheckedPath(location.pathname));
   }, [location.pathname, data?.postSlugs, postSlug, refetch]);
 
   if (isLoading || (data?.postSlugs && isFetching && !isFetchedAfterMount)) {
@@ -118,7 +121,7 @@ export function PublicSiteLoader({ mode, slug, pageId, postSlug }: PublicSiteLoa
       </div>
     );
   }
-  if (isError || !site) {
+  if (!site || isRefusal(error)) {
     if (error instanceof ApiError && error.status === 404) {
       // On the instance's own host the same space inside the app is one click away; a site's own host has no app to sign in to (the footer link comes from the site info, which we do not have).
       return <PublicNotPublic reason="not-public" signInHref={mode === 'path' ? `/s/${encodeURIComponent(slug)}?signin=1` : undefined} />;
@@ -134,7 +137,10 @@ export function PublicSiteLoader({ mode, slug, pageId, postSlug }: PublicSiteLoa
       // A malformed escape does not identify a post.
     }
     const id = Object.entries(site.postSlugs ?? {}).find(([, value]) => value === exactSlug)?.[0];
-    return <PublicSiteView site={site} pageId={id} missingPost={!id} />;
+    if (id) return <PublicSiteView site={site} pageId={id} />;
+    const checking = checkedPath !== location.pathname || !isFetchedAfterMount;
+    if (!checking && isError) return <PublicNotPublic reason="load-failed" onRetry={() => void refetch()} />;
+    return <PublicSiteView site={site} unresolvedPost={checking ? 'checking' : 'missing'} />;
   }
   return <PublicSiteView site={site} pageId={pageId} />;
 }

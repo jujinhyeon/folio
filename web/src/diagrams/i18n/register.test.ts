@@ -58,7 +58,7 @@ describe('diagrams i18n bundles', () => {
 
   it('falls back to the standalone language when a language has no bundle registered', () => {
     const fallback = i18next.getFixedT(STANDALONE_LANGUAGE, 'diagrams')('board.loading');
-    expect(i18next.getFixedT('fr', 'diagrams')('board.loading')).toBe(fallback);
+    expect(i18next.getFixedT('xx', 'diagrams')('board.loading')).toBe(fallback);
     expect(fallback).toBe('Loading board…');
   });
 });

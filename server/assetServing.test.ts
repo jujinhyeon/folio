@@ -103,6 +103,9 @@ describe('GET /a/:sha/:filename — what an uploaded file is served as (F-04)', 
     const read = (id: string) => app.inject({ url, headers: { cookie: editorCookie, 'x-folio-offline-account': id } });
     expect((await read(editor.id)).headers['x-folio-offline-account']).toBe(editor.id);
     expect((await read('changed')).statusCode).toBe(409);
+    // The offline reader checks a file it already holds with HEAD (web/src/app/offline/readerSync.ts).
+    const check = await app.inject({ url, method: 'HEAD', headers: { cookie: editorCookie, 'x-folio-offline-account': editor.id } });
+    expect([check.statusCode, check.headers['x-folio-offline-account'], check.body]).toEqual([200, editor.id, '']);
   });
 
   it('serves an uploaded SVG with the sandbox policy and nosniff, so opening it directly cannot run its script', async () => {

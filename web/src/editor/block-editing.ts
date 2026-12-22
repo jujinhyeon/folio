@@ -1,6 +1,10 @@
 import { completionStatus } from '@codemirror/autocomplete';
-import { Prec, type Extension } from '@codemirror/state';
+import { syntaxTree } from '@codemirror/language';
+import { searchPanelOpen } from '@codemirror/search';
+import { Prec, type EditorState, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, keymap, ViewPlugin, type Command, type ViewUpdate } from '@codemirror/view';
+import { ySyncAnnotation } from 'y-codemirror.next';
+import type { SyntaxNode } from '@lezer/common';
 import { copySyncedBlock, syncTarget } from './synced-paragraph';
 import { createIcon } from './icons';
 import { undoFacet } from './collab/undo';
@@ -24,13 +28,19 @@ function startBlock(view: EditorView, from: number, to: number): boolean {
   const { state } = view;
   if (!enabled(view) || from !== to || state.selection.ranges.length !== 1 || !state.selection.main.empty) return false;
   const line = state.doc.lineAt(from);
-  if (from !== line.to) return false;
-  const insert = line.text === '[]' ? '- [ ] ' : line.text === '>' ? '> [!toggle]- ' : line.text === '"' ? '> ' : null;
+  // Typing `"` writes the closing quote as well and leaves the caret between the two.
+  const paired = line.text === '""' && from === line.from + 1;
+  if (from !== line.to && !paired) return false;
+  const insert = line.text === '[]' ? '- [ ] ' : line.text === '>' ? '> [!toggle]- ' : paired || line.text === '"' ? '> ' : null;
   if (!insert || literalBlockEnd(state, from) !== null) return false;
   const previous = line.number > 1 ? state.doc.line(line.number - 1).text : '';
   const prefix = previous.startsWith('>') && insert.startsWith('>') ? '\n' : '';
+  // Without a blank line, Markdown reads the next line as more of the new block.
+  const next = line.number < state.doc.lines ? state.doc.line(line.number + 1).text : '';
+  const joinsList = line.text === '[]' && /^[ \t]*(?:[-+*]|\d+[.)])[ \t]/.test(next);
+  const suffix = next.trim() && !joinsList ? '\n' : '';
   view.dispatch({
-    changes: { from: line.from, to, insert: prefix + insert },
+    changes: { from: line.from, to: line.to, insert: prefix + insert + suffix },
     selection: { anchor: line.from + prefix.length + insert.length }, userEvent: 'input.type',
   });
   return true;
@@ -47,14 +57,33 @@ function leaveEmptyTask(view: EditorView): boolean {
   return true;
 }
 
+/** Backspace takes back a Shift+Enter whole; its two spaces would stay in the joined line. */
+function joinHardBreak(view: EditorView): boolean {
+  const { state } = view;
+  const { head, empty } = state.selection.main;
+  if (!empty || !enabled(view) || state.selection.ranges.length !== 1) return false;
+  const line = state.doc.lineAt(head);
+  if (line.number === 1 || head !== line.from + /^\u2003*/.exec(line.text)![0].length) return false;
+  const previous = state.doc.line(line.number - 1);
+  const joined = !line.text.trim() || syntaxTree(state).resolveInner(previous.to, 1).name === 'HardBreak';
+  if (!joined || !/\S {2}$/.test(previous.text) || literalBlockEnd(state, previous.to) !== null) return false;
+  view.dispatch({ changes: { from: previous.to - 2, to: head }, userEvent: 'delete.backward', scrollIntoView: true });
+  return true;
+}
+
+function inListItem(state: EditorState, pos: number): boolean {
+  for (let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, 1); node; node = node.parent) if (node.name === 'ListItem') return true;
+  return false;
+}
+
 function toggleCurrent(view: EditorView): boolean {
   const { state } = view;
   if (!enabled(view) || state.selection.ranges.length !== 1 || completionStatus(state)) return false;
-  const { from, to } = state.selection.main;
+  const { from, to, empty } = state.selection.main;
   const line = state.doc.lineAt(from);
-  const task = /^([ \t]*(?:[-+*]|\d+[.)])[ \t]+\[)([ xX])\](?:[ \t]|$)/.exec(line.text);
-  if (task && to <= line.to && activeBlocks(state)?.siblings.some(block => block.from === line.from && block.kind === 'ListItem')) {
-    const at = line.from + task[1].length;
+  const task = /^((?:[ \t]*>)*[ \t]*(?:[-+*]|\d+[.)])[ \t]+\[)([ xX])\](?:[ \t]|$)/.exec(line.text);
+  const at = line.from + (task?.[1].length ?? 0);
+  if (task && to <= line.to && (empty || selected(view)) && literalBlockEnd(state, at) === null && inListItem(state, at)) {
     view.dispatch({ changes: { from: at, to: at + 1, insert: task[2] === ' ' ? 'x' : ' ' }, userEvent: 'input.toggle' });
     return true;
   }
@@ -84,7 +113,8 @@ function exit(view: EditorView, range: BlockRange): boolean {
 function step(direction: number, extend: boolean): Command {
   return command((view, range) => {
     const { siblings, first, last } = range;
-    const start = view.state.field(blockAnchor) === siblings[first].from ? first : last;
+    const picked = view.state.field(blockAnchor)!;
+    const start = picked >= siblings[first].from && picked <= siblings[first].to ? first : last;
     const head = (start === first ? last : first) + direction;
     if (!siblings[head]) return true;
     const anchor = extend ? start : head;
@@ -117,6 +147,8 @@ class BlockControls {
   private insertion?: { at: number; blank: boolean };
   private hovered: BlockRange | null = null;
   private menu?: MenuHandle;
+  /** The text the open menu acts on, kept in place through other people's edits. */
+  private target = { from: 0, to: 0 };
   private gesture?: AbortController;
   private events = new AbortController();
 
@@ -301,7 +333,9 @@ class BlockControls {
       const block = target ? target.siblings[target.first] : range.siblings[index];
       const top = view.documentTop + view.lineBlockAt(block.from).top;
       const bottom = view.documentTop + view.lineBlockAt(block.to).bottom;
-      const after = e.clientY >= (top + bottom) / 2;
+      // The rows of a parent's children are drop targets of their own, so its own row is halved.
+      const parent = block.from < bounds(range).from && block.to >= bounds(range).to;
+      const after = e.clientY >= (top + (parent ? view.documentTop + view.lineBlockAt(block.from).bottom : bottom)) / 2;
       if (target && target.siblings !== range.siblings) {
         drop = levelDrop(view.state, range, target, after);
         if (!drop) return;
@@ -347,12 +381,19 @@ class BlockControls {
   private openInsert({ at, blank }: { at: number; blank: boolean }) {
     const { view } = this;
     const { state } = view;
-    const { doc } = state;
-    const line = doc.lineAt(at);
-    const before = blank ? (doc.line(line.number - 1).length ? '\n' : '') : '\n\n';
-    const after = at < doc.length && doc.lineAt(at + 1).length ? '\n' : '';
+    this.target = { from: at, to: at };
+    const place = () => {
+      const { doc } = view.state;
+      const { from } = this.target;
+      const above = blank ? doc.line(Math.max(1, doc.lineAt(from).number - 1)) : null;
+      return {
+        at: from, before: above ? (above.length ? '\n' : '') : '\n\n',
+        after: from < doc.length && doc.lineAt(from + 1).length ? '\n' : '',
+      };
+    };
     const insert = (item: BlockItem) => {
-      if (!enabled(view) || view.state.doc !== doc) return;
+      if (!enabled(view)) return;
+      const { at, before, after } = place();
       const manager = state.facet(undoFacet)?.undoManager;
       manager?.stopCapturing();
       const pos = at + before.length;
@@ -374,7 +415,8 @@ class BlockControls {
       items.splice(1, 0, {
         label: t('block.page'), icon: 'page', description: t('block.create'), keywords: 'page subpage',
         onSelect: () => {
-          if (!enabled(view) || view.state.doc !== doc) return;
+          if (!enabled(view)) return;
+          const { at, before, after } = place();
           view.focus();
           askForTitle(view, at, at, { before, after });
         },
@@ -396,9 +438,11 @@ class BlockControls {
     const y = this.anchor(siblings[first].from);
     selectBlocks(view, range, first, false);
     view.focus();
-    const action = (fn: () => void) => () => {
-      if (!enabled(view) || !selected(view)) return;
-      fn();
+    this.target = bounds(range);
+    const action = (fn: (range: BlockRange) => void) => () => {
+      const current = enabled(view) && selected(view) && activeBlocks(view.state);
+      if (!current) return;
+      fn(current);
       view.focus();
     };
     const entries: MenuEntry[] = [];
@@ -407,20 +451,23 @@ class BlockControls {
         const item = blockItemById(type);
         entries.push({
           label: t('slash.' + type + '.name'), icon: item?.icon, badge: item?.badge,
-          onSelect: action(() => convertBlocks(view, range, type)),
+          onSelect: action(current => convertBlocks(view, current, type)),
         });
       }
     } else {
       if (siblings.slice(first, last + 1).every(item => canConvert(view.state, item))) {
-        entries.push({ label: t('block.convert'), icon: 'text', onSelect: () => this.open(range, true) });
+        entries.push({ label: t('block.convert'), icon: 'text', onSelect: () => {
+          const current = selected(view) && activeBlocks(view.state);
+          if (current) this.open(current, true);
+        } });
       }
       if (syncTarget(view.state, range)) {
-        entries.push({ label: t('block.sync'), icon: 'duplicate', onSelect: action(() => void copySyncedBlock(view, range)) });
+        entries.push({ label: t('block.sync'), icon: 'duplicate', onSelect: action(current => void copySyncedBlock(view, current)) });
       }
-      entries.push({ label: t('block.duplicate'), icon: 'duplicate', onSelect: action(() => duplicateBlocks(view, range)) });
-      if (first > 0) entries.push({ label: t('block.up'), icon: 'up', onSelect: action(() => moveBlocks(view, range, first - 1)) });
-      if (last + 1 < siblings.length) entries.push({ label: t('block.down'), icon: 'down', onSelect: action(() => moveBlocks(view, range, last + 2)) });
-      entries.push('separator', { label: t('block.delete'), icon: 'trash', danger: true, onSelect: action(() => deleteBlocks(view, range)) });
+      entries.push({ label: t('block.duplicate'), icon: 'duplicate', onSelect: action(current => duplicateBlocks(view, current)) });
+      if (first > 0) entries.push({ label: t('block.up'), icon: 'up', onSelect: action(current => moveBlocks(view, current, current.first - 1)) });
+      if (last + 1 < siblings.length) entries.push({ label: t('block.down'), icon: 'down', onSelect: action(current => moveBlocks(view, current, current.last + 2)) });
+      entries.push('separator', { label: t('block.delete'), icon: 'trash', danger: true, onSelect: action(current => deleteBlocks(view, current)) });
     }
     this.menu = openMenu({
       x: content.left + 24, y: y + 29, flipY: y, variant: 'blocks',
@@ -430,11 +477,21 @@ class BlockControls {
     return true;
   }
 
+  /** Another person's edit away from the menu's text leaves the menu open. */
+  private follow(update: ViewUpdate): boolean {
+    const { from, to } = this.target;
+    if (update.changes.touchesRange(from, to) ||
+        update.transactions.some(tr => tr.docChanged && !tr.annotation(ySyncAnnotation))) return false;
+    this.target = { from: update.changes.mapPos(from, 1), to: update.changes.mapPos(to, -1) };
+    return true;
+  }
+
   update(update: ViewUpdate) {
-    if (update.docChanged || !enabled(update.view) ||
-        update.startState.facet(pageContextFacet).pageId !== update.state.facet(pageContextFacet).pageId) {
+    const closed = !enabled(update.view) ||
+      update.startState.facet(pageContextFacet).pageId !== update.state.facet(pageContextFacet).pageId;
+    if (closed || update.docChanged) {
       this.cancel();
-      this.menu?.close();
+      if (this.menu && (closed || !this.follow(update))) this.menu.close();
       this.leave();
     }
   }
@@ -467,6 +524,7 @@ export const blockEditing: Extension = [
   EditorView.editorAttributes.compute([blockAnchor], state => ({ class: state.field(blockAnchor) == null ? '' : 'folio-block-selection' })),
   Prec.high(keymap.of([
     { key: 'Escape', run: command((view, range) => {
+      if (searchPanelOpen(view.state)) return false;
       if (selected(view)) return exit(view, range);
       selectBlocks(view, range);
       return true;
@@ -507,6 +565,7 @@ export const blockEditing: Extension = [
     { key: 'Enter', run: command(exit, true) },
     { key: 'Enter', run: leaveEmptyTask },
     { key: 'Backspace', run: command(deleteBlocks, true) },
+    { key: 'Backspace', run: joinHardBreak },
     { key: 'Delete', run: command(deleteBlocks, true) },
   ])),
 ];

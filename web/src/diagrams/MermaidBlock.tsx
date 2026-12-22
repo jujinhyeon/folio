@@ -1,9 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import mermaid from 'mermaid';
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, Maximize2 } from 'lucide-react';
 import { ensureMermaidInitialized, onMermaidThemeChange } from './mermaidSetup';
 import { sanitizeMermaidId } from './mermaidId';
+import { MERMAID_DIAGRAM_ATTRIBUTE, openMermaidViewer } from './mermaidViewer';
 import { isStaleChunkError, tryReloadForStaleChunk } from '../app/stale-chunk';
 import './i18n/register';
 
@@ -14,6 +15,8 @@ export interface MermaidBlockProps {
 }
 
 type Status = 'loading' | 'ready' | 'error';
+
+const BUTTON = 'flex items-center rounded border border-neutral-300 bg-white/90 px-1.5 py-1 text-xs shadow-sm dark:border-neutral-700 dark:bg-neutral-900/90';
 
 /**
  * Client-side mermaid@11 rendering. Renders into a plain (React-unmanaged)
@@ -106,19 +109,31 @@ export function MermaidBlock({ code, onError }: MermaidBlockProps) {
       {status === 'loading' && <div className="p-4 text-center text-xs opacity-50">{t('mermaid.rendering')}</div>}
       <div
         ref={containerRef}
+        {...{ [MERMAID_DIAGRAM_ATTRIBUTE]: '' }}
         hidden={status !== 'ready'}
         className="flex justify-center overflow-x-auto [&>svg]:block [&>svg]:h-auto [&>svg]:max-w-full"
       />
       {status === 'ready' && (
-        <button
-          type="button"
-          onClick={handleCopy}
-          aria-label={copied ? t('mermaid.copied') : t('mermaid.copySource')}
-          title={copied ? t('mermaid.copied') : t('mermaid.copySource')}
-          className="absolute right-2 top-2 flex items-center gap-1 rounded border border-neutral-300 bg-white/90 px-1.5 py-1 text-xs opacity-0 shadow-sm transition-opacity group-hover:opacity-100 focus-visible:opacity-100 dark:border-neutral-700 dark:bg-neutral-900/90"
-        >
-          {copied ? <Check size={12} /> : <Copy size={12} />}
-        </button>
+        <div className="folio-mermaid-tools absolute right-2 top-2 flex gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 print:hidden [@media(hover:none)]:static [@media(hover:none)]:mt-1 [@media(hover:none)]:justify-end [@media(hover:none)]:opacity-100">
+          <button
+            type="button"
+            onClick={(event) => openMermaidViewer(event.currentTarget.closest('.group')!)}
+            aria-label={t('mermaid.fullscreen')}
+            title={t('mermaid.fullscreen')}
+            className={BUTTON}
+          >
+            <Maximize2 size={12} />
+          </button>
+          <button
+            type="button"
+            onClick={handleCopy}
+            aria-label={copied ? t('mermaid.copied') : t('mermaid.copySource')}
+            title={copied ? t('mermaid.copied') : t('mermaid.copySource')}
+            className={BUTTON}
+          >
+            {copied ? <Check size={12} /> : <Copy size={12} />}
+          </button>
+        </div>
       )}
     </div>
   );

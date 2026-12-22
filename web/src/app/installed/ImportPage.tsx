@@ -7,7 +7,8 @@ import { api } from '../api';
 import { canEditContent } from '../auth/roles';
 import { NotFound } from '../routes/NotFound';
 import { Modal } from '../ui/Modal';
-import { importedPage, protocolPage, readMarkdown, sharedText, type Incoming } from './incoming';
+import { importedPage, protocolPage, readMarkdown, sharedText } from './incoming';
+import { confirmInApp, standalone } from './openApp';
 import { clearShareLaunch, shareLaunch } from './shareLaunch';
 import './i18n/register';
 
@@ -19,9 +20,16 @@ export default function ImportPage() {
   const { pathname, search, hash } = useLocation();
   if (pathname === '/open-link') {
     const target = protocolPage(new URLSearchParams(search).get('url'));
-    return target ? <Navigate to={target} replace /> : <NotFound />;
+    return target ? <OpenDocument path={target} /> : <NotFound />;
   }
   return <ImportDialog key={pathname} fromFile={pathname === '/open-markdown'} search={hash.slice(1)} />;
+}
+
+function OpenDocument({ path }: { path: string }) {
+  useEffect(() => {
+    if (standalone()) confirmInApp(path);
+  }, [path]);
+  return <Navigate to={path} replace />;
 }
 
 function ImportDialog({ fromFile, search }: { fromFile: boolean; search: string }) {

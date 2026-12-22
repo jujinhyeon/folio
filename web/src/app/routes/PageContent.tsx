@@ -1,4 +1,3 @@
-import { confirmAppLink } from '../installed/openApp';
 import { useEffect, useState, useRef } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -132,6 +131,9 @@ export function PageContent({ id, embedded = false, startInEditMode = false }: P
     refetchOnWindowFocus: true,
   });
   const isLocalPage = useIsLocalPage(id);
+  // The page this view opened as a local one: its editor is already in use when the sync gives the page to the server.
+  const [openedLocalId, setOpenedLocalId] = useState<string>();
+  if (isLocalPage && openedLocalId !== id) setOpenedLocalId(id);
   // A page that could not be loaded because there was no network comes back
   // by itself when there is one again: with networkMode 'always' React Query
   // no longer treats a reconnect as a reason to refetch.
@@ -158,11 +160,10 @@ export function PageContent({ id, embedded = false, startInEditMode = false }: P
     retry: false,
   });
   const pageRole = roleQuery.data?.role;
-  useEffect(() => {
-    if (!embedded && !isError && data?.id === id && pageRole && !roleQuery.isError) confirmAppLink();
-  }, [embedded, isError, data, id, pageRole, roleQuery.isError]);
   const role = pageRole === undefined || canEditContent(pageRole ?? undefined) ? spaceRole : (pageRole ?? undefined);
-  const editable = data?.kind === 'doc' && !isLocalPage ? canEditContent(pageRole ?? undefined) : canEditContent(role);
+  // A document opens for editing once its page role is known. One created offline is open already: the space role holds until the first answer.
+  const needsPageRole = data?.kind === 'doc' && !isLocalPage && !(openedLocalId === id && pageRole === undefined);
+  const editable = needsPageRole ? canEditContent(pageRole ?? undefined) : canEditContent(role);
   // The icon and the cover are written through the REST API — not available
   // to a page the server does not have yet (offline mode).
   const chromeEditable = editable && !isLocalPage;

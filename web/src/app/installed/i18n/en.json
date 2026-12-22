@@ -1,11 +1,15 @@
 {
-  "open": "Open in Folio",
-  "openFailed": "Could not open the app. Check how your browser opens supported links.",
+  "open": "Open in app",
+  "openFailed": "The app did not open. In the browser’s app settings, check that Folio may open web+folio links.",
+  "openBlocked": "Your browser did not open the app by itself.",
   "install": "Install Folio",
   "ios": "In Safari, tap Share, then Add to Home Screen.",
   "installFailed": "Could not open the install prompt.",
   "file": "Import Markdown",
   "share": "Create a page from shared content",
   "invalid": "Choose a nonempty UTF-8 Markdown file up to 4 MB.",
-  "empty": "There is no shared text or link to save."
+  "empty": "There is no shared text or link to save.",
+  "opened": "Opened in the Folio app.",
+  "always": "Always open document links in the app",
+  "alwaysHint": "A document link that opens in this browser goes straight to the Folio app."
 }

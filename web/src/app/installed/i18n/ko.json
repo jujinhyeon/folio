@@ -1,11 +1,15 @@
 {
-  "open": "Folio 앱에서 열기",
-  "openFailed": "앱을 열 수 없습니다. 브라우저에서 지원되는 링크 열기 설정을 확인하세요.",
+  "open": "앱에서 열기",
+  "openFailed": "앱이 열리지 않았습니다. 브라우저의 앱 설정에서 Folio가 web+folio 링크를 열 수 있는지 확인하세요.",
+  "openBlocked": "브라우저가 앱을 자동으로 열지 않았습니다.",
   "install": "Folio 설치",
   "ios": "Safari에서 공유 버튼을 누른 뒤 홈 화면에 추가를 선택하세요.",
   "installFailed": "설치 창을 열 수 없습니다.",
   "file": "Markdown 가져오기",
   "share": "공유한 내용으로 페이지 만들기",
   "invalid": "내용이 있는 4MB 이하의 UTF-8 Markdown 파일을 선택하세요.",
-  "empty": "저장할 텍스트나 링크가 없습니다."
+  "empty": "저장할 텍스트나 링크가 없습니다.",
+  "opened": "Folio 앱에서 열었습니다.",
+  "always": "문서 링크를 항상 앱에서 열기",
+  "alwaysHint": "이 브라우저에서 연 문서 링크를 바로 Folio 앱으로 보냅니다."
 }

@@ -1,11 +1,15 @@
 {
-  "open": "Ouvrir dans Folio",
-  "openFailed": "Impossible d’ouvrir l’application. Vérifiez les paramètres des liens du navigateur.",
+  "open": "Ouvrir dans l’application",
+  "openFailed": "L’application ne s’est pas ouverte. Dans les réglages des applications du navigateur, vérifiez que Folio peut ouvrir les liens web+folio.",
+  "openBlocked": "Le navigateur n’a pas ouvert l’application automatiquement.",
   "install": "Installer Folio",
   "ios": "Dans Safari, touchez Partager, puis Sur l’écran d’accueil.",
   "installFailed": "Impossible d’ouvrir la fenêtre d’installation.",
   "file": "Importer du Markdown",
   "share": "Créer une page à partir du contenu partagé",
   "invalid": "Choisissez un fichier Markdown UTF-8 non vide de 4 Mo maximum.",
-  "empty": "Aucun texte ni lien à enregistrer."
+  "empty": "Aucun texte ni lien à enregistrer.",
+  "opened": "Ouvert dans l’application Folio.",
+  "always": "Toujours ouvrir les liens vers des documents dans l’application",
+  "alwaysHint": "Un lien vers un document ouvert dans ce navigateur passe directement à l’application Folio."
 }

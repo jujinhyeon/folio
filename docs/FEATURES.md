@@ -47,6 +47,9 @@ Shift+Up/Down to extend the selection to adjacent siblings, or drag in
 the page margin. Dragging through text still selects text. Escape or Enter
 returns to editing. A list item includes its children. Shift+Enter inside
 a paragraph adds a Markdown hard break and keeps both lines in one block.
+Backspace right after it removes the whole break. When the find panel is
+open, Escape closes the panel first. Another person's edit elsewhere on the
+page keeps your block selection and an open block menu.
 
 Hover over an empty body line and click **+** to search for a block.
 When there is space beside the six dots, **+** also inserts a block below
@@ -57,7 +60,8 @@ Hover over a block and click the six dots for actions, or press Cmd/Ctrl+/.
 Drag the dots to the insertion line to reorder siblings. Alt+Up/Down moves
 the current block, Cmd/Ctrl+Shift+Up/Down moves a block selection and
 Cmd/Ctrl+D duplicates it. Tab nests a paragraph under a preceding paragraph
-or an item under another item. Shift+Tab lifts it one level.
+or an item under another item. Shift+Tab lifts it one level. A numbered list
+counts on from its first number after you move, add or remove an item.
 
 For single-line text, headings, top-level list items and simple quotes,
 choose **Turn into** from the block menu or type `/turn` at either end of
@@ -65,7 +69,8 @@ the line. Choose text, a heading, a list type, a quote or a toggle.
 The page title and complex structures such as tables have no type menu.
 
 Drag a paragraph or list item next to a sibling at another depth to match
-its indentation. To make two columns, drag the handle of a single-line
+its indentation. Drop a child on the lower half of its parent's line to
+place it after the parent. To make two columns, drag the handle of a single-line
 body paragraph to the left or right edge of another one. Release when
 the insertion line is vertical. The result is an editable columns table.
 
@@ -108,9 +113,19 @@ page is not a secure context (plain HTTP to any address but a loopback one such
 as `localhost`), where the browser offers no clipboard to write to. Editors can
 also copy code from a block with the same button.
 
+**Mermaid diagrams in full screen.** Point at a diagram and choose
+**Open full screen**, in the editor or wherever a page is read. The diagram
+opens fitted to the window. Zoom with the wheel, a pinch, the buttons or the
+`+` and `-` keys, and move it by dragging or with the arrow keys. `0` fits it
+again and Escape closes it. On a touch screen the button is always visible.
+
 **Footnotes.** A GFM footnote mark (`[^1]`, `[^source]`) that has a note
-(`[^1]: …`) is tinted in the editor, in a table cell and in Reading, and
-underlined with dots in the editor. When the pointer rests on it for 300 ms,
+(`[^1]: …`) shows as a small raised number in the editor, in a table cell and
+in Reading. Numbers follow the order in which the page first refers to each
+note, whatever the labels are, and the note itself starts with the same number.
+The text of the page keeps the label. The label shows while you type a mark,
+in an open table cell and in the source view. Backspace after a number removes
+the whole mark. When the pointer rests on a number for 300 ms,
 the note shows next to the mark, without moving the page: below the mark, or
 above it when there is no room below. The card closes 300 ms after the pointer
 has left the mark and the card, so the pointer can move into the card. A touch
@@ -123,10 +138,10 @@ link in the note opens as a link of the page does; in Reading a click on a mark
 in the note shows that note in the same card. The card moves with its mark when
 the page scrolls or the window changes size, and closes once the mark is out of
 view, on Escape and on a click outside it. Escape closes the card only, not a
-dialog the page is shown in. A mark without a note gets no tint and opens no
-card. Reading draws a Mermaid diagram, a base, a page tree or an embedded form
-apart from the text around it, so a mark on one side of such a block and its
-note on the other stay plain text there.
+dialog the page is shown in. A mark without a note stays as written and opens
+no card. Reading lists the notes once, at the end of the page. A page embedded
+in another keeps its own numbers and its own list; an embedded section or block
+brings the notes of its marks along.
 
 **Obsidian markup is read, not written.** A vault's notes look right in Folio:
 the files are never changed, Folio only draws what is already in the text, in
@@ -531,7 +546,8 @@ to find it again. The reader can download up to 12 local attachments totaling
 
 If your last confirmed role permits editing, choose **Edit Markdown**, then
 **Save on this device**. Folio checks access on reconnect and sends changes
-against the revision you saved. If someone else changed the document or you
+against the revision you saved. You can keep editing and save again while an
+earlier draft is being sent. If someone else changed the document or you
 can now only read it, open **Offline changes**, copy your draft and reconcile
 it manually. Discard the draft when you have finished. Signing out, switching
 accounts, losing read access or reaching the offline expiry removes local
@@ -542,19 +558,29 @@ notice or the account menu. Closing the notice hides it for seven days.
 On iPhone or iPad, follow the Safari instructions in the notice.
 If your browser opens a document link in the installed app, Folio requests
 the most recently used app window. When a link opens in a browser tab
-instead, supported browsers can show **Open in Folio**. The tab can close
-once the app has opened the document. Tabs with previous pages stay open.
-Your browser controls which links open in the app. The button can open a
-second app window even when the browser reuses a window for other links.
+instead and Chrome or Edge reports the installed app, choose **Open in app**
+in the page's **⋯** menu. The browser asks for confirmation the first time and
+can remember the answer. The app shows the document in its open window, and
+the browser tab stays open.
+
+To skip the menu, choose **Always open document links in the app** in the
+message that follows, or in **Personal settings**. A document link that opens in
+a new browser tab then goes on to the app. A link inside Folio, a reload and
+the Back button stay in the browser. Chrome lets a page start an app without a
+click only once until you click or type in the browser again. When it holds the
+app back, Folio shows a message with an **Open in app** button.
 
 App shortcuts open Markdown import and the comparison list on this device. Open a UTF-8 Markdown file of up
 to 4 MiB or share text and a link to Folio. Choose a writable space and
-confirm creation. These imports require a connection. Links of the form
+confirm creation. The page takes its first heading as its title. Content
+without a title of its own gets the title shown in the dialog as its heading.
+These imports require a connection. Links of the form
 `web+folio:/s/team/p/page` open the corresponding internal document.
 
 Use the bell menu to enable notifications on this device. Supported systems
-show the unread count on the app icon. The browser controls notification
-permission, persistent storage, background draft sync and periodic refresh.
+show the unread count on the app icon. Selecting a notification brings an open
+Folio window to the front without leaving its page, or opens Folio. The
+browser controls notification permission, persistent storage, background draft sync and periodic refresh.
 
 Anyone using the same browser profile or installed app while offline can read
 its saved copies. Remove a copy from the document menu or sign out to clear
@@ -790,6 +816,9 @@ request checks the current page grant, its attachment binding and whether the
 page still displays or links to those bytes. Uploading into an editor or a
 page cover binds the upload to that page. API clients can pass `?page=<id>`
 when uploading, or save an upload of their own through the authenticated page API.
+A page written through the API or MCP, a table cell and an accepted proposal also
+open the attachments that their author can read. For a proposal, the author is the
+person who proposed it.
 
 An edit link lets a guest change page content. Repository attachments that the
 page could expose are recorded when its first edit link is created. A signed-in
@@ -858,7 +887,8 @@ it exactly as they read a space with `instance` visibility.
 - **Never published**: pages with their own access restrictions, the `.agent`
   folder and templates, nor anything below a restricted page (restrictions are
   inherited). A raw file is served only if a
-  public page uses it. Visitors are not sent the names or cursors of the people
+  public page uses it, or while a public base shows it as the card cover of a
+  public page. Visitors are not sent the names or cursors of the people
   editing, and there are no comments, history, backlinks panel or
   notifications on the site.
 - **Control.** Only administrators change visibility and publishing settings,
@@ -1047,7 +1077,9 @@ it exactly as they read a space with `instance` visibility.
   matter block; every other byte of the file stays. `id` cannot be changed, and a
   Folio key holding a value Folio would not write itself (`status: deprecated`)
   is shown as a foreign value and never overwritten (except `status` in a vault, see
-  below). Viewers can read properties. Editors can add, change or remove them under the page title.
+  below). A date written with a UTC offset keeps that offset when you change it. In the
+  blog space a new `date` gets the offset of your browser for that day.
+  Viewers can read properties. Editors can add, change or remove them under the page title.
 - **Properties update live.** When someone else changes a page's properties — in
   the panel, in a base cell, through MCP, by renaming a tag or with a Git sync —
   everyone who has the page open and may read it sees the change without a reload,

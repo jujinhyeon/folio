@@ -24,6 +24,7 @@
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import { tableColumnSchema, tableViewSchema, tableFilterRuleSchema, type TableCellValue } from '../../shared/contracts.js';
+import { saveSubmittedCells } from '../assetRoute.js';
 import * as gitSync from '../gitSync.js';
 import * as session from '../auth/session.js';
 import * as service from './service.js';
@@ -179,7 +180,7 @@ export function registerTableRoutes(app: FastifyInstance): void {
     const entry = await requireTableRole(request, pageId, 'editor');
     session.requireWriteScope(request);
     gitSync.recordEditor(entry.space, { name: request.authUser!.name, email: request.authUser!.email });
-    const result = await service.insertRows(pageId, body.rows);
+    const result = await saveSubmittedCells(request.authUser!, pageId, body.rows, () => service.insertRows(pageId, body.rows));
     gitSync.noteActivity(entry.space);
     reply.status(201);
     return result;
@@ -191,7 +192,7 @@ export function registerTableRoutes(app: FastifyInstance): void {
     const entry = await requireTableRole(request, pageId, 'editor');
     session.requireWriteScope(request);
     gitSync.recordEditor(entry.space, { name: request.authUser!.name, email: request.authUser!.email });
-    const row = await service.updateRowCells(pageId, rowId, body.values);
+    const row = await saveSubmittedCells(request.authUser!, pageId, body.values, () => service.updateRowCells(pageId, rowId, body.values));
     gitSync.noteActivity(entry.space);
     return row;
   });
@@ -212,7 +213,7 @@ export function registerTableRoutes(app: FastifyInstance): void {
     const entry = await requireTableRole(request, pageId, 'editor');
     session.requireWriteScope(request);
     gitSync.recordEditor(entry.space, { name: request.authUser!.name, email: request.authUser!.email });
-    const result = await service.bulkRows(pageId, body.rowIds, body.values);
+    const result = await saveSubmittedCells(request.authUser!, pageId, body.values, () => service.bulkRows(pageId, body.rowIds, body.values));
     gitSync.noteActivity(entry.space);
     return result;
   });
@@ -295,7 +296,7 @@ export function registerTableRoutes(app: FastifyInstance): void {
     const entry = await requireTableRole(request, pageId, 'editor');
     session.requireWriteScope(request);
     gitSync.recordEditor(entry.space, { name: request.authUser!.name, email: request.authUser!.email });
-    const result = await service.importTable(pageId, body);
+    const result = await saveSubmittedCells(request.authUser!, pageId, body.data, () => service.importTable(pageId, body));
     gitSync.noteActivity(entry.space);
     return result;
   });

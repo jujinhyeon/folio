@@ -45,6 +45,14 @@ export function registerPwaKillSwitch(app: FastifyInstance): void {
     .send(PWA_KILL_WORKER));
 }
 
+/**
+ * The service worker answers the share target's POST. Without one (site data cleared, FOLIO_PWA=off) the installed app
+ * still posts here: open the app instead of a JSON 404. Answered before the body is parsed, so shared text is neither read nor logged.
+ */
+export function registerShareTargetFallback(app: FastifyInstance): void {
+  app.post('/capture', { onRequest: async (_request, reply) => reply.redirect('/capture', 303) }, async () => {});
+}
+
 export function appManifest(source: string, origin: string) {
   const manifest = JSON.parse(source);
   const base = new URL(origin);

@@ -1,16 +1,19 @@
 /**
- * GFM footnotes in live edit: a mark (`[^label]`) that has a note is highlighted,
- * and the pointer resting on it or a click on it shows the note next to it
- * (markdown/footnotePopover.ts).
+ * GFM footnotes in live edit. A mark (`[^label]`) that has a note is drawn as
+ * GFM draws it, as a small raised number, and the pointer resting on it or a
+ * click on it shows the note next to it (markdown/footnotePopover.ts). The label
+ * of the note itself is drawn as that number. Both are one step for the caret
+ * and one Backspace, as a status badge is; source mode shows the markdown.
  *
- * A mark in the text is a mark decoration. A table is one replaced block, so
- * a mark in one of its closed cells is painted with the CSS Custom Highlight
- * API instead, as the comments of a cell are (table-cell-highlights.ts), and a
- * press on it is told from a press on the rest of the cell by its rectangles.
+ * A table is one replaced block, so a mark in one of its closed cells is wrapped
+ * in place once the grid is drawn. The wrapper keeps the markdown as its text,
+ * unseen, and the number is generated content: a press in the cell still finds
+ * its place in the source by the text of the cell.
  */
 import { syntaxTree } from '@codemirror/language';
-import { Prec, RangeSetBuilder, Transaction, type EditorState, type Text } from '@codemirror/state';
-import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import type { Tree } from '@lezer/common';
+import { Prec, Transaction, type EditorState, type Range as TextRange, type Text } from '@codemirror/state';
+import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
 import { renderMarkdownToHtml } from '../markdown/pipeline';
 import {
@@ -18,12 +21,14 @@ import {
   showFootnotePopover,
   type FootnotePopoverOptions, type HoveredMark, type MarkSpot, type PointerPlace,
 } from '../markdown/footnotePopover';
-import { highlightRegistry } from './comment-reading';
-import { pageContextFacet } from './live-preview';
+import { isLive, pageContextFacet } from './live-preview';
 import { documentReferenceDefinitions } from './reference-links';
 
 // A label has up to 999 characters, none of them a bracket, a space, a tab or a line break.
 const DEFINITION = /^ {0,3}\[\^([^[\]\t\n\r ]{1,999})\]:/;
+/** What stands before a note that opens in a quote or a list item, outermost first. */
+const CONTAINERS = /^(?: {0,3}(?:> ?|(?:[-*+]|\d{1,9}[.)]) {1,4}(?! )))+/;
+const QUOTE = /^ {0,3}> ?/;
 // A run of backticks with a backtick after it on its line is text.
 const FENCE = /^ {0,3}(?:(`{3,})(?!.*`)|(~{3,}))/;
 /** A line that starts a block of its own, and so is no lazy line of a note. */
@@ -37,7 +42,18 @@ const LITERAL_NODES = new Set([
   'ProcessingInstructionBlock', 'URL', 'Autolink',
 ]);
 
-const notesCache = new WeakMap<Text, Map<string, string>>();
+const INLINE_CODE = /(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g;
+
+interface Footnotes {
+  /** The markdown of each note by its label. */
+  notes: ReadonlyMap<string, string>;
+  /** The number of each note that has a mark, by its label. */
+  numbers: ReadonlyMap<string, number>;
+  /** Where each definition starts, and its label. The first one of a label is its note. */
+  labels: ReadonlyMap<number, { key: string; first: boolean }>;
+}
+
+const cache = new WeakMap<Text, { tree: Tree | undefined; footnotes: Footnotes }>();
 
 /** An odd number of backslashes before a mark escapes it. */
 function escaped(text: string, index: number): boolean {
@@ -46,28 +62,75 @@ function escaped(text: string, index: number): boolean {
   return count % 2 === 1;
 }
 
-/** The notes of the document by their label, as GFM reads them; the first of two with one label wins. */
-function notesOf(doc: Text): Map<string, string> {
-  const cached = notesCache.get(doc);
-  if (cached) return cached;
-  const notes = new Map<string, string>();
+/** The marks in a piece of markdown, in order. */
+function marksIn(markdown: string): { key: string; index: number }[] {
+  const text = markdown.replace(INLINE_CODE, (code) => ' '.repeat(code.length));
+  return Array.from(text.matchAll(REFERENCE)).filter((match) => !escaped(text, match.index))
+    .map((match) => ({ key: normalizeIdentifier(match[1]), index: match.index }));
+}
+
+function literalAt(tree: Tree, pos: number): boolean {
+  for (let node: { name: string; parent: unknown } | null = tree.resolveInner(pos, 1); node; node = node.parent as typeof node) {
+    if (LITERAL_NODES.has(node.name)) return true;
+  }
+  return false;
+}
+
+/** A line without the quotes and the indentation of the list items around a note, or `null` when it is outside them. */
+function insideContainers(text: string, containers: string): string | null {
+  let rest = text;
+  for (const [part] of containers.matchAll(/ {0,3}(?:> ?|(?:[-*+]|\d{1,9}[.)]) {1,4}(?! ))/g)) {
+    if (QUOTE.test(part)) {
+      if (!QUOTE.test(rest)) return null;
+      rest = rest.replace(QUOTE, '');
+    } else if (!rest.trim()) return '';
+    else {
+      if (rest.slice(0, part.length).trim()) return null;
+      rest = rest.slice(part.length);
+    }
+  }
+  return rest;
+}
+
+/**
+ * The notes of the document as GFM reads them; the first of two with one label
+ * wins. They are numbered in the order of their first marks: those of the text,
+ * then those inside the notes. The syntax tree tells which marks are text, for
+ * example those in a comment or a code block of a list; past its end, in a long
+ * document that is still being read, the lines alone decide.
+ */
+function footnotesOf(doc: Text, tree?: Tree): Footnotes {
+  const cached = cache.get(doc);
+  if (cached && cached.tree === tree) return cached.footnotes;
+  const notes = new Map<string, { content: string; marks: string[] }>();
+  const order = new Set<string>();
+  const labels = new Map<number, { key: string; first: boolean }>();
+  const parsed = tree?.length ?? 0;
+  let from = 0;
+  let next = 0;
   let fence: RegExp | null = null;
-  let note: { key: string; lines: string[]; blanks: number } | null = null;
+  let note: { key: string; containers: string; lines: string[]; blanks: number; marks: string[] } | null = null;
   const finish = () => {
-    if (note && !notes.has(note.key)) notes.set(note.key, note.lines.join('\n').trim());
+    if (note && !notes.has(note.key)) notes.set(note.key, { content: note.lines.join('\n').trim(), marks: note.marks });
     note = null;
   };
+  const read = (text: string, start: number) => (text.includes('[^') ? marksIn(text) : [])
+    .filter(({ index }) => !tree || start + index >= parsed || !literalAt(tree, start + index)).map(({ key }) => key);
   for (const text of doc.iterLines()) {
+    from = next;
+    next += text.length + 1;
     if (note) {
-      if (!text.trim()) {
+      const inner = insideContainers(text, note.containers);
+      if (!(inner ?? text).trim()) {
         note.blanks++;
         continue;
       }
       // A lazy line continues a paragraph, and a note with nothing on its first line has none.
-      const lazy = !note.blanks && note.lines[note.lines.length - 1] !== '' && !BLOCK_START.test(text);
-      if (INDENTED.test(text) || lazy) {
-        note.lines.push(...Array<string>(note.blanks).fill(''), text.replace(INDENTED, ''));
+      const lazy = !note.blanks && note.lines[note.lines.length - 1] !== '' && !BLOCK_START.test(inner ?? text);
+      if ((inner !== null && INDENTED.test(inner)) || lazy) {
+        note.lines.push(...Array<string>(note.blanks).fill(''), (inner ?? text).replace(INDENTED, ''));
         note.blanks = 0;
+        note.marks.push(...read(text, from));
         continue;
       }
       finish();
@@ -82,31 +145,90 @@ function notesOf(doc: Text): Map<string, string> {
       fence = new RegExp(`^ {0,3}${run[0] === '`' ? '`' : '~'}{${run.length},}\\s*$`);
       continue;
     }
-    const definition = DEFINITION.exec(text);
-    if (definition) note = { key: normalizeIdentifier(definition[1]), lines: [text.slice(definition[0].length).trim()], blanks: 0 };
+    const containers = text.includes('[^') ? CONTAINERS.exec(text)?.[0] ?? '' : '';
+    const definition = DEFINITION.exec(text.slice(containers.length));
+    const at = definition ? from + containers.length + definition[0].indexOf('[') : 0;
+    if (definition && (!tree || at >= parsed || !literalAt(tree, at))) {
+      const key = normalizeIdentifier(definition[1]);
+      const start = containers.length + definition[0].length;
+      labels.set(at, { key, first: !notes.has(key) });
+      note = { key, containers, lines: [text.slice(start).trim()], blanks: 0, marks: read(text.slice(start), from + start) };
+    } else read(text, from).forEach((key) => order.add(key));
   }
   finish();
-  notesCache.set(doc, notes);
-  return notes;
+  const numbers = new Map<string, number>();
+  // The set grows while it is read: a note can hold the first mark of another.
+  for (const key of order) {
+    const found = notes.get(key);
+    if (!found) continue;
+    numbers.set(key, numbers.size + 1);
+    found.marks.forEach((mark) => order.add(mark));
+  }
+  const footnotes = { notes: new Map(Array.from(notes, ([key, { content }]) => [key, content])), numbers, labels };
+  cache.set(doc, { tree, footnotes });
+  return footnotes;
 }
+
+const footnotesIn = (state: EditorState) => footnotesOf(state.doc, syntaxTree(state));
 
 /** The markdown of the note with the label, or `undefined` when the document has none. */
 export function footnoteDefinition(doc: Text, label: string): string | undefined {
-  return notesOf(doc).get(normalizeIdentifier(label));
+  return footnotesOf(doc).notes.get(normalizeIdentifier(label));
 }
 
-function literalAt(view: EditorView, pos: number): boolean {
-  for (let node: { name: string; parent: unknown } | null = syntaxTree(view.state).resolveInner(pos, 1); node; node = node.parent as typeof node) {
-    if (LITERAL_NODES.has(node.name)) return true;
+/** The number of a note in place of its mark, or of the label the note starts with. */
+class NumberWidget extends WidgetType {
+  constructor(readonly key: string, readonly number: number, readonly label = false) {
+    super();
   }
-  return false;
+
+  eq(other: NumberWidget): boolean {
+    return other.key === this.key && other.number === this.number && other.label === this.label;
+  }
+
+  toDOM(): HTMLElement {
+    const dom = document.createElement(this.label ? 'span' : 'sup');
+    dom.className = this.label ? 'cm-footnote-label' : 'cm-footnote-ref';
+    dom.textContent = this.label ? `${this.number}.` : String(this.number);
+    if (!this.label) dom.dataset.footnote = this.key;
+    return dom;
+  }
+
+  /** The click on a mark shows its note (footnoteClicks). */
+  ignoreEvent(): boolean {
+    return false;
+  }
 }
 
-function markDecorations(view: EditorView): DecorationSet {
-  const builder = new RangeSetBuilder<Decoration>();
-  const notes = notesOf(view.state.doc);
-  if (!notes.size) return builder.finish();
-  const { doc } = view.state;
+interface Drawn {
+  decorations: DecorationSet;
+  /** The marks and labels drawn as numbers: one step for the caret each. */
+  atomic: DecorationSet;
+  /** A mark stays markdown because the caret is inside it, where only typing puts it. */
+  revealed: boolean;
+}
+
+function drawFootnotes(view: EditorView): Drawn {
+  const { state } = view;
+  const { doc } = state;
+  const { notes, numbers, labels } = footnotesIn(state);
+  if (!notes.size) return { decorations: Decoration.none, atomic: Decoration.none, revealed: false };
+  const live = isLive(state);
+  const ranges: TextRange<Decoration>[] = [];
+  const atomic: TextRange<Decoration>[] = [];
+  let revealed = false;
+  /** Draws the number, unless the caret is inside. */
+  const draw = (from: number, to: number, widget: NumberWidget): boolean => {
+    if (!live) return false;
+    if (state.selection.ranges.some(({ head, anchor }) => (head > from && head < to) || (anchor > from && anchor < to))) {
+      revealed = true;
+      return false;
+    }
+    const range = Decoration.replace({ widget }).range(from, to);
+    ranges.push(range);
+    atomic.push(range);
+    return true;
+  };
   for (const { from, to } of view.visibleRanges) {
     const text = doc.sliceString(from, to);
     for (const match of text.matchAll(REFERENCE)) {
@@ -114,14 +236,33 @@ function markDecorations(view: EditorView): DecorationSet {
       const start = from + match.index;
       const end = start + match[0].length;
       const key = normalizeIdentifier(match[1]);
-      if (!notes.has(key) || literalAt(view, start)) continue;
-      const line = doc.lineAt(start);
-      // The label of a note is no mark.
-      if (doc.sliceString(end, end + 1) === ':' && /^ {0,3}$/.test(doc.sliceString(line.from, start))) continue;
-      builder.add(start, end, Decoration.mark({ class: 'cm-footnote-ref', attributes: { 'data-footnote': key } }));
+      const number = numbers.get(key);
+      if (!notes.has(key) || literalAt(syntaxTree(state), start)) continue;
+      const label = labels.get(start);
+      if (label) {
+        // The label of a note is no mark. One that no mark points to has no number, and a second note with it is not shown.
+        if (number !== undefined && label.first) draw(start, end + 1, new NumberWidget(key, number, true));
+        continue;
+      }
+      if (number === undefined || !draw(start, end, new NumberWidget(key, number))) {
+        ranges.push(Decoration.mark({ class: 'cm-footnote-ref cm-footnote-ref--source', attributes: { 'data-footnote': key } }).range(start, end));
+      }
+    }
+    if (live) {
+      syntaxTree(state).iterate({
+        from,
+        to,
+        enter(node) {
+          if (node.name !== 'FootnoteDefinition') return;
+          const last = doc.lineAt(Math.min(node.to, to)).number;
+          for (let n = doc.lineAt(Math.max(node.from, from)).number; n <= last; n++) {
+            ranges.push(Decoration.line({ class: 'cm-footnote-note' }).range(doc.line(n).from));
+          }
+        },
+      });
     }
   }
-  return builder.finish();
+  return { decorations: Decoration.set(ranges, true), atomic: Decoration.set(atomic, true), revealed };
 }
 
 /** The open card of a view, and where its mark is in the text; a mark of a cell has no place of its own. */
@@ -132,7 +273,7 @@ const shownBy = new WeakMap<EditorView, Shown>();
 type DrawnMark = Pick<FootnotePopoverOptions, 'anchor' | 'markNode' | 'spot'>;
 
 function showNote(view: EditorView, key: string, mark: DrawnMark, at: Shown['at'], hover = false): void {
-  const content = notesOf(view.state.doc).get(key);
+  const content = footnotesIn(view.state).notes.get(key);
   if (content === undefined) return;
   const context = view.state.facet(pageContextFacet);
   const references = documentReferenceDefinitions(view.state.doc, syntaxTree(view.state), [content]);
@@ -215,7 +356,7 @@ function followEdit(update: ViewUpdate): void {
   if (!shown) return;
   const at = shown.at && { from: update.changes.mapPos(shown.at.from, 1), to: update.changes.mapPos(shown.at.to, -1) };
   const label = at && WHOLE_MARK.exec(update.state.doc.sliceString(at.from, at.to))?.[1];
-  if (typed || (at && (!label || normalizeIdentifier(label) !== shown.key)) || !notesOf(update.state.doc).has(shown.key)) {
+  if (typed || (at && (!label || normalizeIdentifier(label) !== shown.key)) || !footnotesIn(update.state).notes.has(shown.key)) {
     closeNoteOf(update.view);
     return;
   }
@@ -224,77 +365,61 @@ function followEdit(update: ViewUpdate): void {
 
 /* ------------------------------------------------------------ table cells -- */
 
-const HIGHLIGHT = 'folio-footnote';
-const paintedBy = new Map<EditorView, Range[]>();
+const CELL_MARK = 'cm-md-cell-footnote';
 
-function repaint(): void {
-  const api = highlightRegistry();
-  if (!api) return;
-  const ranges = Array.from(paintedBy.values()).flat();
-  if (ranges.length) api.registry.set(HIGHLIGHT, new api.Highlight(...ranges));
-  else api.registry.delete(HIGHLIGHT);
-}
-
-/** The marks with a note in a closed cell, as ranges over the text the grid drew. */
-function cellMarks(label: HTMLElement, notes: ReadonlyMap<string, string>): Array<{ key: string; range: Range }> {
-  const source = label.dataset.linkSource ?? label.textContent ?? '';
-  if (!source.includes('[^')) return [];
-  const used = new Set<string>();
-  const plain = source.replace(/`[^`]*`/g, '');
-  for (const match of plain.matchAll(REFERENCE)) {
-    if (!escaped(plain, match.index)) used.add(normalizeIdentifier(match[1]));
+/** Wraps the marks of a closed cell that have a note, and brings the numbers of those wrapped before up to date. */
+function numberCell(label: HTMLElement, { numbers }: Footnotes): void {
+  for (const mark of label.querySelectorAll<HTMLElement>(`.${CELL_MARK}`)) {
+    const number = numbers.get(mark.dataset.footnote ?? '');
+    if (number === undefined) mark.replaceWith(...mark.childNodes);
+    else if (mark.dataset.number !== String(number)) mark.dataset.number = String(number);
   }
-  const found: Array<{ key: string; range: Range }> = [];
+  const source = label.dataset.linkSource ?? label.textContent ?? '';
+  if (!source.includes('[^')) return;
+  const used = new Set(marksIn(source).map(({ key }) => key));
+  const texts: globalThis.Text[] = [];
   const walker = label.ownerDocument.createTreeWalker(label, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node.parentElement?.closest('code, a')) continue;
-    const text = node.nodeValue ?? '';
-    for (const match of text.matchAll(REFERENCE)) {
+    if (!node.parentElement?.closest(`code, a, .${CELL_MARK}`)) texts.push(node as globalThis.Text);
+  }
+  for (const node of texts) {
+    // From the last one: a split leaves the text before it in place.
+    for (const match of Array.from(node.data.matchAll(REFERENCE)).reverse()) {
       const key = normalizeIdentifier(match[1]);
-      if (escaped(text, match.index) || !used.has(key) || !notes.has(key)) continue;
-      const range = label.ownerDocument.createRange();
-      range.setStart(node, match.index);
-      range.setEnd(node, match.index + match[0].length);
-      found.push({ key, range });
+      const number = numbers.get(key);
+      if (number === undefined || !used.has(key) || escaped(node.data, match.index)) continue;
+      const text = node.splitText(match.index);
+      text.splitText(match[0].length);
+      const mark = label.ownerDocument.createElement('span');
+      mark.className = CELL_MARK;
+      mark.dataset.footnote = key;
+      mark.dataset.number = String(number);
+      text.replaceWith(mark);
+      mark.append(text);
     }
   }
-  return found;
 }
 
-/** The text of the closed cells: an open cell is being edited, and a press in it places the caret. */
-function closedCell(label: HTMLElement): boolean {
-  return !!label.closest('.cm-md-table-widget') && !label.closest('.cm-md-cellinput');
+/** The text of the closed cells: an open cell is being edited, and shows its markdown. */
+function closedCells(view: EditorView): HTMLElement[] {
+  return Array.from(view.contentDOM.querySelectorAll<HTMLElement>('.cm-md-table-widget .cm-md-cell-text'))
+    .filter((label) => !label.closest('.cm-md-cellinput'));
 }
 
-function cellLabels(view: EditorView): HTMLElement[] {
-  return Array.from(view.contentDOM.querySelectorAll<HTMLElement>('.cm-md-table-widget .cm-md-cell-text')).filter(closedCell);
+function cellMarkAt(view: EditorView, event: Pick<PointerPlace, 'target'>): HTMLElement | null {
+  const mark = (event.target as Element | null)?.closest?.<HTMLElement>(`.${CELL_MARK}`);
+  return mark?.dataset.footnote && view.contentDOM.contains(mark) ? mark : null;
 }
 
-function cellMarkAt(view: EditorView, event: PointerPlace): { key: string; range: Range } | null {
-  const label = (event.target as Element | null)?.closest?.<HTMLElement>('.cm-md-cell-text');
-  if (!label || !closedCell(label) || !view.contentDOM.contains(label)) return null;
-  for (const { key, range } of cellMarks(label, notesOf(view.state.doc))) {
-    for (const rect of Array.from(range.getClientRects())) {
-      if (event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom) {
-        return { key, range };
-      }
-    }
-  }
-  return null;
-}
+const cellSpot = (mark: HTMLElement): MarkSpot => ({ node: mark, offset: 0, note: mark.dataset.footnote! });
 
-function cellSpot({ key, range }: { key: string; range: Range }): MarkSpot {
-  return { node: range.startContainer, offset: range.startOffset, note: key };
-}
-
-function showCellNote(view: EditorView, hit: { key: string; range: Range }, hover = false): void {
-  // A cell drawn anew takes the text of the range with it, and the range shrinks to where the text was.
-  const drawn = () => !hit.range.collapsed && hit.range.startContainer.isConnected;
-  if (!drawn()) return;
-  showNote(view, hit.key, {
-    anchor: () => (drawn() ? hit.range.getBoundingClientRect() : null),
-    markNode: () => (drawn() ? hit.range.startContainer : null),
-    spot: () => cellSpot(hit),
+function showCellNote(view: EditorView, mark: HTMLElement, hover = false): void {
+  if (!mark.isConnected) return;
+  // A cell drawn anew takes its marks with it.
+  showNote(view, mark.dataset.footnote!, {
+    anchor: () => (mark.isConnected ? mark.getBoundingClientRect() : null),
+    markNode: () => (mark.isConnected ? mark : null),
+    spot: () => cellSpot(mark),
   }, null, hover);
 }
 
@@ -323,13 +448,15 @@ function plainPress(event: MouseEvent): boolean {
 
 const footnoteMarks = ViewPlugin.fromClass(
   class {
-    decorations: DecorationSet;
+    decorations: DecorationSet = Decoration.none;
+    atomic: DecorationSet = Decoration.none;
+    private revealed = false;
     private frame = 0;
     private readonly observer: MutationObserver | null;
     private readonly unhover: () => void;
 
     constructor(private readonly view: EditorView) {
-      this.decorations = markDecorations(view);
+      this.draw();
       view.dom.addEventListener('mousedown', this.onCellPress, true);
       view.dom.addEventListener('click', this.onCellClick, true);
       this.unhover = hoverFootnotes(view.dom, (place) => hoveredMark(view, place));
@@ -348,10 +475,15 @@ const footnoteMarks = ViewPlugin.fromClass(
         // Once the measure is over: the editor ends it with a scroll that keeps the text in its place.
         update.view.requestMeasure({ read: () => queueMicrotask(lookAgain) });
       }
-      if (update.docChanged || update.viewportChanged || syntaxTree(update.state) !== syntaxTree(update.startState)) {
-        this.decorations = markDecorations(update.view);
-      }
+      if (
+        update.docChanged || update.viewportChanged || (update.selectionSet && this.revealed) ||
+        isLive(update.state) !== isLive(update.startState) || syntaxTree(update.state) !== syntaxTree(update.startState)
+      ) this.draw();
       if (update.docChanged || update.viewportChanged) this.schedule();
+    }
+
+    private draw(): void {
+      ({ decorations: this.decorations, atomic: this.atomic, revealed: this.revealed } = drawFootnotes(this.view));
     }
 
     private readonly onCellPress = (event: MouseEvent) => {
@@ -376,13 +508,8 @@ const footnoteMarks = ViewPlugin.fromClass(
       this.frame = requestAnimationFrame(() => {
         this.frame = 0;
         if (!this.view.dom.isConnected) return;
-        const notes = notesOf(this.view.state.doc);
-        const ranges = notes.size ? cellLabels(this.view).flatMap((label) => cellMarks(label, notes).map(({ range }) => range)) : [];
-        if (ranges.length || paintedBy.has(this.view)) {
-          if (ranges.length) paintedBy.set(this.view, ranges);
-          else paintedBy.delete(this.view);
-          repaint();
-        }
+        const footnotes = footnotesIn(this.view.state);
+        for (const label of closedCells(this.view)) numberCell(label, footnotes);
       });
     }
 
@@ -393,10 +520,12 @@ const footnoteMarks = ViewPlugin.fromClass(
       this.view.dom.removeEventListener('mousedown', this.onCellPress, true);
       this.view.dom.removeEventListener('click', this.onCellClick, true);
       closeNoteOf(this.view);
-      if (paintedBy.delete(this.view)) repaint();
     }
   },
-  { decorations: (plugin) => plugin.decorations },
+  {
+    decorations: (plugin) => plugin.decorations,
+    provide: (plugin) => EditorView.atomicRanges.of((view) => view.plugin(plugin)?.atomic ?? Decoration.none),
+  },
 );
 
 // Before the comments: a click on a mark shows its note, as a click on a link opens the link.

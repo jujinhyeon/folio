@@ -358,6 +358,11 @@ async function request<T>(input: string, init?: RequestInit, offlineAccount?: st
       // Response wasn't JSON (or was empty) — keep the statusText fallback.
     }
     if (res.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    // A proxy can answer 403 or 404 while Folio restarts. Only Folio's own refusal names the account, and only
+    // that one may delete a saved copy (offline/readerAccess.ts).
+    if (offlineAccount !== undefined && (res.status === 403 || res.status === 404) && res.headers.get(OFFLINE_READER_ACCOUNT_HEADER) !== offlineAccount) {
+      throw new Error('The server could not confirm the offline reader account.');
+    }
     throw new ApiError(res.status, message, parsedBody);
   }
   if (offlineAccount !== undefined && res.headers.get(OFFLINE_READER_ACCOUNT_HEADER) !== offlineAccount) {

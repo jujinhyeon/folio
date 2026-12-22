@@ -12,7 +12,7 @@ import { reconcileLanguageFromProfile } from '../../i18n';
 import { useActivitySession } from './useActivitySession';
 import { resolveSpaceRole } from './roles';
 import { SetupScreen } from './SetupScreen';
-import { LoginScreen, rememberAutoSsoAttempt } from './LoginScreen';
+import { LoginScreen, rememberAutoSsoAttempt, rememberSignOut } from './LoginScreen';
 import { publicHomeUrl, publicPageUrl, publicSiteInfoKey, publicUrlForAppPath } from '../public/publicSite';
 import '../i18n/register';
 
@@ -155,7 +155,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       // Wipe every cached page/tree/stars/etc so a different user logging
       // in on the same browser never sees a flash of the previous session's
       // data; then re-fetch auth state to drop to the login screen.
-      if (data?.autoSsoProvider) rememberAutoSsoAttempt(data.autoSsoProvider);
+      if (data?.autoSsoProvider) rememberSignOut(data.autoSsoProvider);
       interruptedSession.current = false;
       queryClient.clear();
       void refetch();

@@ -1,19 +1,24 @@
 import { attachmentPaths, type FileContext, MAX_FILES } from './readerAttachments';
 import type { PageDoc, SpaceRole } from '@shared/contracts';
 import {
-  clearOfflineReaderAccount, listOfflineDocumentIds, offlineOwner, pruneExpiredOfflineDocuments,
-  removeOfflineDocument, replaceSavedDocument, savedForAccount, type OfflineFile, type SavedDocument,
+  clearOfflineReaderAccount, listOfflineDocumentIds, markDraftUploaded, markOfflineDocumentVerified, offlineOwner,
+  pruneExpiredOfflineDocuments, removeOfflineDocument, replaceSavedDocument, sameBody, savedForAccount, type OfflineFile, type SavedDocument,
 } from './savedDocuments';
 
 const ACCOUNT_HEADER = 'x-folio-offline-account';
 const MAX_BYTES = 10 * 1024 * 1024;
 
-function boundFetch(path: string, account: string, signal?: AbortSignal, body?: string) {
+function boundFetch(path: string, account: string, signal?: AbortSignal, body?: string, method = body ? 'PUT' : 'GET') {
   return fetch(path, {
-    method: body ? 'PUT' : 'GET', body, cache: 'no-store', redirect: 'error', credentials: 'same-origin',
+    method, body, cache: 'no-store', redirect: 'error', credentials: 'same-origin',
     headers: { [ACCOUNT_HEADER]: account, ...(body ? { 'content-type': 'application/json' } : {}) },
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000),
   });
+}
+
+/** A proxy can answer 403 or 404 while Folio restarts. Only Folio's own refusal names the account. */
+function refused(response: Response, account: string): boolean {
+  return (response.status === 403 || response.status === 404) && response.headers.get(ACCOUNT_HEADER) === account;
 }
 
 export async function collectFiles(
@@ -27,11 +32,19 @@ export async function collectFiles(
     if (signal?.aborted || !budget) break;
     try {
       const url = page && path.startsWith('/a/') ? path + '?page=' + encodeURIComponent(page.id) : path;
-      const response = await boundFetch(url, account, signal);
+      // The path holds the hash of the bytes: a stored copy only needs its access checked.
+      const stored = path.startsWith('/a/') ? previous.find((file) => file.path === path && file.data.size <= budget) : undefined;
+      const response = await boundFetch(url, account, signal, undefined, stored ? 'HEAD' : 'GET');
+      if (stored && response.ok && response.headers.get(ACCOUNT_HEADER) === account) {
+        files.push(stored);
+        budget -= stored.data.size;
+        continue;
+      }
       const size = Number(response.headers.get('content-length'));
       if (!response.ok || response.headers.get(ACCOUNT_HEADER) !== account || size > budget || !response.body) {
         await response.body?.cancel().catch(() => {});
-        if (response.status >= 500 || response.status === 429) throw new Error('Temporary attachment failure');
+        const denied = response.status === 403 || response.status === 404;
+        if (response.status >= 500 || response.status === 429 || (denied && !refused(response, account))) throw new Error('Temporary attachment failure');
         continue;
       }
       const reader = response.body.getReader();
@@ -70,17 +83,12 @@ async function checked(response: Response, account: string, id: string): Promise
     await clearOfflineReaderAccount(account);
     return false;
   }
-  if (response.status === 403 || response.status === 404) {
+  if (refused(response, account)) {
     await removeOfflineDocument(account, id);
     return false;
   }
   if (!response.ok || response.headers.get(ACCOUNT_HEADER) !== account) throw new Error('Unconfirmed offline response');
   return true;
-}
-
-function fileBody(text: string) {
-  const normalized = text.replace(/\r\n?/g, '\n');
-  return normalized.endsWith('\n') ? normalized : normalized + '\n';
 }
 
 async function readCopy(url: string, account: string, id: string, signal?: AbortSignal) {
@@ -92,7 +100,9 @@ async function readCopy(url: string, account: string, id: string, signal?: Abort
   return { ...page, markdown: page.markdown, bodyRevision: page.bodyRevision };
 }
 
+/** Call after the server confirmed the account's role: that alone restarts the copy's expiry clock. */
 export async function refreshCopy(account: string, id: string, role: SpaceRole, signal?: AbortSignal) {
+  await markOfflineDocumentVerified(account, id);
   let doc = await savedForAccount(account, id);
   if (!doc || signal?.aborted) return;
   const url = '/api/pages/' + encodeURIComponent(id);
@@ -113,8 +123,8 @@ export async function refreshCopy(account: string, id: string, role: SpaceRole, 
           (await write.json()).code === 'revision_conflict') {
         page = await readCopy(url, account, id, signal);
         if (!page) return;
-        if (attempt === 0 && fileBody(page.markdown) === fileBody(doc.markdown) &&
-            fileBody(page.markdown) !== fileBody(markdown) && page.bodyRevision !== baseRevision) {
+        if (attempt === 0 && sameBody(page.markdown, doc.markdown) &&
+            !sameBody(page.markdown, markdown) && page.bodyRevision !== baseRevision) {
           const current = await savedForAccount(account, id);
           if (!current || current.version !== doc.version || current.draft !== markdown || !current.editable) return;
           baseRevision = page.bodyRevision;
@@ -122,13 +132,16 @@ export async function refreshCopy(account: string, id: string, role: SpaceRole, 
           continue;
         }
         conflict = true;
-      } else if (write.status === 403) {
+      } else if (write.status === 403 && refused(write, account)) {
         editable = false;
         conflict = true;
         if (!await replaceSavedDocument(account, doc, { ...doc, editable, conflict })) return;
         doc = await savedForAccount(account, id);
         if (!doc) return;
-      } else if (!await checked(write, account, id)) return;
+      } else {
+        if (!await checked(write, account, id)) return;
+        await markDraftUploaded(account, doc);
+      }
       break;
     }
   }
@@ -141,7 +154,7 @@ export async function refreshCopy(account: string, id: string, role: SpaceRole, 
     id, space: page.space, title: page.title, markdown: page.markdown, revision: page.bodyRevision,
     verifiedAt: now, savedAt: page.bodyRevision === doc.revision ? doc.savedAt : now, editable, ...files,
   };
-  if (doc.draft !== undefined && fileBody(doc.draft) !== fileBody(page.markdown)) {
+  if (doc.draft !== undefined && !sameBody(doc.draft, page.markdown)) {
     next.draft = doc.draft;
     next.conflict = conflict || doc.conflict || doc.revision !== page.bodyRevision;
   }

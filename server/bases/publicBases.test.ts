@@ -3,15 +3,19 @@
  * view over the public pages only. A restricted page is never a row, a link to it stays text, it is never a backlink;
  * cells are the view's columns only; a block the page does not hold is refused; a call returns 200 rows at most.
  * A block inside an MDX component or on a canvas text card is found as the reading view sends it.
+ * A card cover opens through the base that shows it, and only while the listed page is public.
  */
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
+import * as fastifyCookieModule from '@fastify/cookie';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { User } from '../../shared/contracts.js';
 import type { BaseCell, BaseQueryResponse } from '../../shared/bases/types.js';
 import * as authStore from '../auth/store.js';
 import { deleteTestSpace, setUpTestSchema } from '../db/testSchema.js';
 import { HttpError } from '../errors.js';
+import { registerFileRoutes } from '../fileAccess.js';
 import * as pageAccess from '../pageAccess.js';
 import { registerPublicSiteRoutes } from '../publicSiteRoutes.js';
 import * as storage from '../storage.js';
@@ -43,12 +47,13 @@ describe('bases on a public site (real PG)', () => {
   let app: FastifyInstance;
   let pub: string;
   let priv: string;
+  let owner: User;
   const ids: Record<string, string> = {};
 
   beforeAll(async () => {
     teardownSchema = await setUpTestSchema();
     const stamp = Date.now();
-    const owner = await authStore.createUser({ email: `public-bases-${stamp}@example.com`, name: 'Owner', passwordHash: 'x', isAdmin: false });
+    owner = await authStore.createUser({ email: `public-bases-${stamp}@example.com`, name: 'Owner', passwordHash: 'x', isAdmin: false });
     pub = (await storage.createSpace(`Public Bases ${stamp}`, owner.id)).slug;
     priv = (await storage.createSpace(`Private Bases ${stamp}`, owner.id)).slug;
     for (const space of [pub, priv]) await authStore.setMembership(space, owner.id, 'admin');
@@ -93,7 +98,9 @@ describe('bases on a public site (real PG)', () => {
       if (err instanceof HttpError) return reply.status(err.status).send({ error: err.message });
       return reply.status(500).send({ error: err instanceof Error ? err.message : 'internal error' });
     });
+    await app.register(fastifyCookieModule.default);
     registerPublicSiteRoutes(app);
+    await registerFileRoutes(app);
     await app.ready();
   });
 
@@ -162,5 +169,41 @@ describe('bases on a public site (real PG)', () => {
     expect((res.json() as BaseQueryResponse).rows.map((r) => r.path)).toEqual(['posts/alpha.md', 'posts/beta.md']);
     expect((await app.inject({ method: 'GET', url: `/api/public/spaces/${pub}/pages/${ids.hiddenBase}/base` })).statusCode).toBe(404);
     expect((await app.inject({ method: 'GET', url: `/api/public/spaces/${pub}/pages/${ids.home}/base` })).statusCode).toBe(404);
+  });
+
+  it('opens the pictures that a public base shows as card covers, and no other picture named by a property', async () => {
+    const put = async (rel: string, text: string) => {
+      const file = path.join(storage.getSpaceDir(pub), rel);
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, text);
+    };
+    for (const name of ['wiki', 'plain', 'closed', 'unlisted', 'hidden']) await put(`pics/${name}.png`, name);
+    await put('cards/wiki.md', '---\npicture: "[[wiki.png]]"\n---\n# Wiki\n');
+    await put('cards/plain.md', '---\npicture: pics/plain.png\n---\n# Plain\n');
+    await put('cards/closed.md', '---\npicture: pics/closed.png\n---\n# Closed\n');
+    await put('cards/hidden.md', '---\npicture: pics/hidden.png\nhide: true\n---\n# Hidden by the filter\n');
+    await put('elsewhere.md', '---\npicture: pics/unlisted.png\n---\n# Elsewhere\n');
+    const cards = 'filters:\n  and:\n    - file.inFolder("cards")\n    - hide != true\nviews:\n  - type: cards\n    name: Gallery\n    image: note.picture\n    order: [file.name]\n';
+    await put('Gallery.base', cards);
+    await put('gallery.md', `# Gallery\n\n\`\`\`base\n${cards}\`\`\`\n`);
+    await storage.scanSpace(pub);
+    const id = async (rel: string) => (await storage.getEntryIdByExactPath(pub, rel))!;
+    const base = await id('Gallery.base');
+    const covers = (rows: BaseQueryResponse['rows']) => Object.fromEntries(rows.map((row) => [path.basename(row.path, '.md'), row.cover!]));
+    const open = async (url: string) => (await app.inject(url)).statusCode;
+
+    const shown = covers(((await app.inject(`/api/public/spaces/${pub}/pages/${base}/base`)).json() as BaseQueryResponse).rows);
+    expect(Object.keys(shown).sort()).toEqual(['closed', 'plain', 'wiki']);
+    for (const url of Object.values(shown)) expect(await open(url)).toBe(200);
+    const inline = covers((await block(pub, await id('gallery.md'), { source: cards.replace(/\n$/, '') })).body.rows);
+    expect(await open(inline.wiki)).toBe(200);
+
+    await pageAccess.setAccess(owner, (await storage.getEntry(await id('cards/closed.md')))!, 'restricted', []);
+    expect(await open(shown.closed)).toBe(404);
+    const file = (name: string) => `/files/${pub}/pics/${name}.png`;
+    for (const name of ['hidden', 'unlisted']) expect(await open(`${file(name)}?base=${base}`)).toBe(403);
+    expect(await open(file('plain'))).toBe(403);
+    await pageAccess.setAccess(owner, (await storage.getEntry(base))!, 'restricted', []);
+    expect(await open(shown.plain)).toBe(404);
   });
 });

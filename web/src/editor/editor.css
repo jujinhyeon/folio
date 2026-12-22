@@ -1310,6 +1310,11 @@ html[data-theme='dark'] .folio-editor .cm-md-callout.cm-md-callout-c-red {
   height: auto;
 }
 
+/* The widget has a toolbar of its own, in the same corner. */
+.folio-editor .cm-md-mermaid__stage .folio-mermaid-tools {
+  display: none;
+}
+
 .folio-editor .cm-md-image {
   background: transparent;
   text-align: center;
@@ -3779,26 +3784,52 @@ body:has([data-app-modal]) :is(
   }
 }
 
-/* A footnote mark that has a note (footnotes.ts): resting the pointer on it or
-   a click shows the note. The dotted line keeps the mark apart from the text
-   where the tint is faint. */
+/* A footnote mark that has a note (footnotes.ts), drawn as the reading view draws
+   it: a small raised number. Resting the pointer on it or a click shows the note. */
 .folio-editor .cm-footnote-ref,
-.folio-editor .cm-footnote-ref * {
+.folio-editor .cm-footnote-ref *,
+.folio-editor .cm-md-cell-footnote {
   color: var(--folio-ed-accent);
 }
-.folio-editor .cm-footnote-ref {
+.folio-editor .cm-footnote-ref,
+.folio-editor .cm-md-cell-footnote {
   border-radius: 3px;
   background-color: color-mix(in srgb, var(--folio-ed-accent) 14%, transparent);
-  text-decoration: underline dotted;
-  text-underline-offset: 2px;
   cursor: pointer;
 }
+.folio-editor :is(.cm-footnote-ref, .cm-md-cell-footnote):hover {
+  background-color: color-mix(in srgb, var(--folio-ed-accent) 24%, transparent);
+}
+.folio-editor sup.cm-footnote-ref {
+  padding: 0 0.25em;
+  font-size: 0.75em;
+  /* Raised without a change to the height of its line. */
+  position: relative;
+  top: -0.5em;
+  line-height: 0;
+  vertical-align: baseline;
+}
+/* A closed table cell keeps the markdown of the mark as its text, unseen, so that
+   a press in the cell still finds its place in the source. */
+.folio-editor .cm-md-cell-footnote {
+  display: inline-block;
+  font-size: 0;
+  line-height: 1;
+  vertical-align: super;
+}
+.folio-editor .cm-md-cell-footnote::before {
+  content: attr(data-number);
+  padding: 0 0.25em;
+  font-size: 0.7rem;
+}
 
-/* The same mark in a closed table cell, painted with the CSS Custom Highlight API. */
-::highlight(folio-footnote) {
-  background-color: color-mix(in srgb, var(--folio-ed-accent, #1d6fa5) 14%, transparent);
-  color: var(--folio-ed-accent, #1d6fa5);
-  text-decoration: underline dotted;
+/* The notes themselves, as small as in the list of notes of the reading view. */
+.folio-editor .cm-footnote-note {
+  font-size: 0.875em;
+}
+.folio-editor .cm-footnote-label {
+  margin-right: 0.35em;
+  color: var(--folio-ed-muted);
 }
 
 /* Reading mode paints the same ranges with the CSS Custom Highlight API (comment-reading.ts). */

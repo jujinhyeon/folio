@@ -171,6 +171,7 @@ const BLOCK_CONTAINERS = new Set([
   'OrderedList',
   'ListItem',
   'Task',
+  'FootnoteDefinition',
 ]);
 
 /** How many lists enclose `list` (itself included): 1 for a top-level list. */

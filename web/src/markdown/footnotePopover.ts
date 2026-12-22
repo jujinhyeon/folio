@@ -12,6 +12,8 @@
  * opens nothing until the pointer has left it.
  */
 import i18next from 'i18next';
+import { copyCodeBlock } from './codeBlocks';
+import { footnoteName } from './footnotes';
 import './i18n/register';
 
 /** Room between the card and its mark, and between the card and the viewport edges. */
@@ -341,7 +343,14 @@ export function showFootnotePopover(options: FootnotePopoverOptions): HTMLElemen
   };
   const onResize = () => follow();
   const onClick = (event: MouseEvent) => {
-    const anchor = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href]');
+    const target = event.target as Element | null;
+    const copy = target?.closest<HTMLButtonElement>('[data-code-copy]');
+    if (copy) {
+      // A note drawn with <Markdown> has copied it already.
+      if (!event.defaultPrevented) void copyCodeBlock(copy);
+      return;
+    }
+    const anchor = target?.closest<HTMLAnchorElement>('a[href]');
     if (!anchor || event.button !== 0) return;
     if (options.onLink) {
       event.preventDefault();
@@ -516,7 +525,7 @@ export function attachFootnotePopovers(container: HTMLElement, page: FootnotePag
       returnFocus: keyboard ? mark : undefined,
     });
   };
-  const spotOf = (mark: HTMLAnchorElement): MarkSpot => ({ node: mark, offset: 0, note: mark.getAttribute('href') ?? '' });
+  const spotOf = (mark: HTMLAnchorElement): MarkSpot => ({ node: mark, offset: 0, note: footnoteName(mark.getAttribute('href') ?? '') });
   const markOf = (event: Pick<Event, 'target'>): { mark: HTMLAnchorElement; item: HTMLLIElement } | null => {
     const mark = (event.target as Element | null)?.closest?.<HTMLAnchorElement>('a[data-footnote-ref]');
     if (!mark || mark.closest('.folio-markdown') !== container) return null;
