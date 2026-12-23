@@ -65,7 +65,7 @@ Breaking one of these is a bug, whatever the task was.
 ## Working rules
 
 1. **Work directly on `main`** for features, fixes and documentation.
-   Commit these changes on `main` when the owner requests a commit.
+   Commit these changes on `main` once they are verified.
    Use a temporary integration branch for [upstream updates](#upstream-updates).
 2. **One agent per working tree.** Two agents in one checkout share one
    branch and one index, and one of them ends up committing onto the other's
